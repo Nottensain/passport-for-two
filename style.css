@@ -226,3 +226,11 @@ body.phone .ph-body{padding-bottom:150px}
 .envelope { animation: none; }
 .polaroid.empty { animation: drop .8s both; }
 .timer.low { animation: none; }
+
+/* top-bar tools */
+.tools{display:flex;gap:.4em}
+.tools button{font-size:.62em;padding:.45em 1em;white-space:nowrap}
+#hud{gap:1em}
+#hud .route{flex:1 1 auto}
+.ov-card h2{font-size:1.8em}.ov-card p{margin:.3em 0 .8em}
+@media (max-width:1500px){#hud .brand{display:none}#hud{padding:.7em 1.4em}.route li{padding:.25em .6em}}

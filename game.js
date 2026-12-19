@@ -606,7 +606,9 @@ function host() {
   function hud(st) {
     const route = CITIES.map((c, i) => `<li class="${i < st.c || (i === st.c && st.k === 'stamp') || st.k === 'final' ? 'done' : i === st.c && st.k !== 'lobby' ? 'here' : ''}">${esc(c.name)}</li>`).join('');
     const sc = [1, 2].map(s => `<div class="score"><i class="${online(s) ? 'on' : ''}"></i><span>${esc(nm(s))}</span><b>${S.p[s].score}</b></div>`).join('');
-    return `<div class="brand">Passport for Two</div><ol class="route">${route}</ol><div class="scores">${sc}</div>`;
+    const fsOn = !!document.fullscreenElement;
+    return `<div class="brand">Passport for Two</div><ol class="route">${route}</ol><div class="scores">${sc}</div>
+      <div class="tools"><button class="ghost" data-a="fs">${fsOn ? 'Exit full screen' : 'Full screen'}</button>${st.k === 'lobby' ? '' : '<button class="ghost" data-a="restart">Restart</button>'}</div>`;
   }
   function status(st) {
     if (!ASK.includes(st.k) || S.phase !== 'ask') return '';
@@ -812,6 +814,29 @@ function host() {
     if (k === 'fs') return fs();
     act(k);
   });
+  $('#hud').addEventListener('click', e => {
+    audio();
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === 'fs') fs();
+    if (a.dataset.a === 'restart') askRestart();
+  });
+  document.addEventListener('fullscreenchange', () => { $('#hud').innerHTML = hud(step()); });
+  function askRestart() {
+    const ov = $('#overlay');
+    ov.hidden = false;
+    ov.innerHTML = `<div class="ov-card"><h2>Restart the trip?</h2><p>This goes back to the very beginning. Scores and photos are cleared. Your phones stay connected.</p>
+      <div class="row"><button id="rsYes">Restart from the beginning</button><button class="ghost" id="rsNo">Keep playing</button></div></div>`;
+    theme(ov, city(step()));
+    $('#rsYes').onclick = () => {
+      closeOverlay();
+      PH = {}; savePH();
+      Object.assign(S, { i: 0, phase: 'ask', ans: {}, res: {}, spin: {}, timerEnd: 0 });
+      S.p[1].score = 0; S.p[2].score = 0;
+      document.querySelectorAll('.slam,.floaty').forEach(x => x.remove());
+      update();
+    };
+    $('#rsNo').onclick = closeOverlay;
+  }
   function fs() { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} }
   addEventListener('keydown', e => {
     if (!$('#overlay').hidden) { if (e.key === 'Escape') closeOverlay(); return; }
