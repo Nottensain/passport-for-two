@@ -221,7 +221,7 @@ function phone() {
   let cid = store.get('p4t-cid');
   if (!cid) { cid = Math.random().toString(36).slice(2); store.set('p4t-cid', cid); }
   let name = store.get('p4t-name') || '';
-  let peer, conn, lastId = null, retrying = false, mode = null, R = null, fbT, pingT;
+  let peer, conn, lastId = null, lastKey = '', retrying = false, mode = null, R = null, fbT, pingT;
 
   const bar = document.createElement('div');
   bar.id = 'status';
@@ -246,9 +246,18 @@ function phone() {
     if (mode === 'relay') setStatus('Connected (backup route)', true);
     const v = d.view;
     theme(document.body, { col: v.col });
+    // skip identical updates, so typing is never interrupted
+    const key = JSON.stringify({ ...v, timerLeft: v.timerLeft ? 1 : 0 });
+    if (key === lastKey && root.querySelector('.ph-top')) return;
+    lastKey = key;
     if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
+    // keep whatever was being typed if the same question is redrawn
+    const ta = root.querySelector('textarea');
+    const draft = ta && v.id === lastId ? ta.value : '', focused = ta && document.activeElement === ta;
     lastId = v.id;
     renderPanel(v, root, send);
+    const nt = root.querySelector('textarea');
+    if (nt && (draft || focused)) { nt.value = draft; if (focused) { nt.focus(); try { nt.setSelectionRange(draft.length, draft.length); } catch {} } }
   }
   function send(m) {
     if (mode === 'relay' && R) R.pub('up', { cid, d: m });
