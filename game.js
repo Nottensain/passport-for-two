@@ -873,4 +873,16 @@ function host() {
 }
 
 ROOM ? phone() : host();
+
+// refresh automatically when a newer version is published (game state is kept)
+setInterval(async () => {
+  try {
+    const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (!v || !window.APP_V || v === window.APP_V) return;
+    const last = +(sessionStorage.getItem('p4t-reload') || 0);
+    if (Date.now() - last < 10 * 60000) return; // never loop if a stale copy is still being served
+    sessionStorage.setItem('p4t-reload', Date.now());
+    location.reload();
+  } catch {}
+}, 60000);
 }
