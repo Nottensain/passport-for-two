@@ -1,0 +1,605 @@
+{
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const Q = new URLSearchParams(location.search);
+const ROOM = Q.get('room');
+const PS = Q.get('ps'); // optional self-hosted signalling server (testing)
+const PEER_OPTS = PS ? { host: PS, port: +(Q.get('pp') || 9000), path: '/', secure: false, debug: 1 } : { debug: 1 };
+const PREFIX = 'passport4two-';
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+// ---------- content ----------
+function decode() {
+  const b = atob(window.TRIP_DATA);
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
+}
+const TRIP = decode();
+const CITIES = TRIP.cities;
+function build() {
+  const out = [{ k: 'lobby', c: 0 }];
+  (TRIP.intro || []).forEach(s => out.push({ ...s, c: 0 }));
+  CITIES.forEach((city, ci) => {
+    if (ci > 0) out.push({ k: 'fly', c: ci });
+    out.push({ k: 'arrive', c: ci });
+    city.steps.forEach(s => out.push({ ...s, c: ci }));
+    out.push({ k: 'stamp', c: ci });
+  });
+  out.push({ k: 'final', c: CITIES.length - 1 });
+  return out;
+}
+const STEPS = build();
+const ASK = ['trivia', 'guess', 'likely', 'text'];
+
+function theme(el, c) {
+  const [a, b, x] = c.col;
+  el.style.setProperty('--c1', a); el.style.setProperty('--c2', b); el.style.setProperty('--c3', x);
+}
+
+// ---------- images (Wikipedia, loaded by the browser) ----------
+const IMG = {};
+function imgUrl(title) {
+  if (!title) return Promise.resolve(null);
+  if (/^https?:/.test(title)) return Promise.resolve(title);
+  if (!IMG[title]) {
+    IMG[title] = fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')))
+      .then(r => r.json())
+      .then(j => {
+        const o = j.originalimage, t = j.thumbnail;
+        if (o && t && o.width > 2000) return { u: t.source.replace(/\/\d+px-/, '/1920px-'), f: o.source };
+        return o ? { u: o.source } : t ? { u: t.source } : null;
+      })
+      .then(x => x && new Promise(res => {
+        const im = new Image();
+        im.onload = () => res(im.src);
+        im.onerror = () => { if (x.f && im.src !== x.f) im.src = x.f; else res(null); };
+        im.src = x.u;
+      }))
+      .catch(() => null);
+  }
+  return IMG[title];
+}
+
+// ---------- sound ----------
+let AC;
+function audio() { try { AC = AC || new AudioContext(); AC.resume(); } catch {} }
+function tone(freqs, dur = .18, type = 'sine', gap = .09) {
+  if (!AC) return;
+  freqs.forEach((f, i) => {
+    const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + i * gap;
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + .05);
+  });
+}
+const sfx = {
+  ding: () => tone([660, 880, 1320]),
+  buzz: () => tone([220, 180], .25, 'square', .12),
+  stamp: () => tone([120, 90], .3, 'triangle', .05),
+  tick: () => tone([1000], .05, 'square'),
+  end: () => tone([880, 660, 440, 880], .3, 'triangle', .15),
+};
+
+// ---------- shared phone/overlay renderer ----------
+function renderPanel(v, el, send) {
+  const head = `<div class="ph-top"><span>${esc(v.city)}</span><span>${esc(v.me)} · ${v.score} pts</span></div>`;
+  let body = '';
+  if (v.title) body += `<h2>${esc(v.title)}</h2>`;
+  if (v.text) body += `<p class="ph-text">${esc(v.text)}</p>`;
+  if (v.q) body += `<p class="ph-q">${esc(v.q)}</p>`;
+  if (v.opts) body += `<div class="ph-opts">${v.opts.map((o, i) => `<button data-o="${i}">${esc(o)}</button>`).join('')}</div>`;
+  if (v.input) body += `<form class="ph-form"><textarea maxlength="140" rows="3" placeholder="Type your answer…"></textarea><button>Send</button></form>`;
+  if (v.btns) body += `<div class="ph-btns">${v.btns.map((b, i) => `<button data-b="${i}" class="${b.ghost ? 'ghost' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
+  el.innerHTML = head + `<div class="ph-body">${body}</div>`;
+  el.onclick = e => {
+    const o = e.target.closest('[data-o]'), b = e.target.closest('[data-b]');
+    if (o) send({ t: 'ans', id: v.id, val: +o.dataset.o });
+    if (b) send({ t: 'act', id: v.id, a: v.btns[+b.dataset.b].a });
+  };
+  const f = el.querySelector('form');
+  if (f) f.onsubmit = e => {
+    e.preventDefault();
+    const val = f.querySelector('textarea').value.trim();
+    if (val) send({ t: 'ans', id: v.id, val });
+  };
+}
+
+// =====================================================================
+// PHONE
+// =====================================================================
+function phone() {
+  document.body.className = 'phone';
+  $('#hud').remove();
+  const root = $('#stage');
+  let cid = store.get('p4t-cid');
+  if (!cid) { cid = Math.random().toString(36).slice(2); store.set('p4t-cid', cid); }
+  let name = store.get('p4t-name') || '';
+  let peer, conn, status = 'Connecting…', lastId = null, retrying = false;
+
+  const bar = document.createElement('div');
+  bar.id = 'status';
+  document.body.append(bar);
+  const setStatus = s => { status = s; bar.textContent = s; bar.className = s === 'Connected' ? 'ok' : ''; };
+
+  function ask() {
+    root.innerHTML = `<div class="ph-body join"><p class="kicker">Passport for Two</p><h2>What should we call you?</h2>
+      <form class="ph-form"><input id="nm" maxlength="16" autocomplete="off" value="${esc(name)}" placeholder="Your first name"><button>Board the plane</button></form></div>`;
+    const f = root.querySelector('form');
+    f.onsubmit = e => {
+      e.preventDefault();
+      name = $('#nm').value.trim();
+      if (!name) return;
+      store.set('p4t-name', name);
+      root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>';
+      connect();
+    };
+  }
+  function send(m) { if (conn && conn.open) conn.send(m); }
+  function retry() {
+    if (retrying) return;
+    retrying = true;
+    setStatus('Reconnecting…');
+    setTimeout(() => { retrying = false; try { peer && peer.destroy(); } catch {} connect(); }, 2000);
+  }
+  function connect() {
+    setStatus('Connecting…');
+    peer = new Peer(PEER_OPTS);
+    peer.on('open', () => {
+      conn = peer.connect(PREFIX + ROOM, { reliable: true });
+      conn.on('open', () => { setStatus('Connected'); conn.send({ t: 'hello', cid, name }); });
+      conn.on('data', d => {
+        if (d.t === 'full') { root.innerHTML = '<div class="ph-body"><h2>This trip is full</h2><p class="ph-text">Two passports are already on board. Ask for a new game on the TV.</p></div>'; return; }
+        if (d.t !== 'view') return;
+        const v = d.view;
+        theme(document.body, { col: v.col });
+        if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
+        lastId = v.id;
+        renderPanel(v, root, send);
+      });
+      conn.on('close', retry);
+      conn.on('error', retry);
+    });
+    peer.on('error', retry);
+    peer.on('disconnected', retry);
+  }
+  if (name) { root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>'; connect(); } else ask();
+  const rename = document.createElement('button');
+  rename.id = 'rename'; rename.textContent = 'Change name';
+  rename.onclick = () => { store.set('p4t-name', ''); location.reload(); };
+  document.body.append(rename);
+}
+
+// =====================================================================
+// TV / HOST
+// =====================================================================
+function host() {
+  document.body.className = 'tv';
+  const mkRoom = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
+  const fresh = () => ({ v: TRIP.version, room: (S && S.room) || mkRoom(), i: 0, phase: 'ask', p: { 1: { name: 'Player 1', score: 0, cid: null }, 2: { name: 'Player 2', score: 0, cid: null } }, ans: {}, res: {}, spin: {}, timerEnd: 0 });
+  let S = store.get('p4t-state');
+  if (!S || S.v !== TRIP.version) S = fresh();
+  let peer, net = 'Connecting to the airline…', tries = 0, toastT, flyT, spinT;
+  const conns = new Map();
+
+  const save = () => store.set('p4t-state', S);
+  const step = () => STEPS[S.i];
+  const city = st => CITIES[st.c];
+  const nm = s => S.p[s].name;
+  const online = s => [...conns.values()].includes(s);
+  const joinUrl = () => location.origin + location.pathname + '?room=' + S.room + (PS ? `&ps=${PS}&pp=${Q.get('pp') || 9000}` : '');
+
+  function resolve() {
+    if (S.res[S.i]) return S.res[S.i];
+    const st = step();
+    const lead = S.p[1].score === S.p[2].score ? 1 + (Math.random() * 2 | 0) : S.p[1].score > S.p[2].score ? 1 : 2;
+    const w = st.who || (st.k === 'guess' || st.k === 'secret' ? 'rand' : 'both');
+    const seats = w === 'p1' ? [1] : w === 'p2' ? [2] : w === 'lead' ? [lead] : w === 'trail' ? [3 - lead] : w === 'rand' ? [1 + (Math.random() * 2 | 0)] : [1, 2];
+    return (S.res[S.i] = { w: seats });
+  }
+  function fill(t) {
+    if (!t) return '';
+    const r = resolve(), A = r.w[0], B = 3 - A;
+    const win = S.p[1].score >= S.p[2].score ? 1 : 2;
+    return t.replace(/\{A\}/g, nm(A)).replace(/\{B\}/g, nm(B)).replace(/\{P1\}/g, nm(1)).replace(/\{P2\}/g, nm(2)).replace(/\{W\}/g, nm(win)).replace(/\{L\}/g, nm(3 - win));
+  }
+  const both = () => resolve().w.length === 2;
+
+  // ---- networking ----
+  function openPeer() {
+    peer = new Peer(PREFIX + S.room, PEER_OPTS);
+    peer.on('open', () => { tries = 0; net = 'online'; renderTV(); });
+    peer.on('connection', c => {
+      c.on('data', d => onData(c, d));
+      c.on('close', () => { conns.delete(c); renderTV(); });
+    });
+    peer.on('disconnected', () => { net = 'Reconnecting…'; renderTV(); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, 1500); });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id') {
+        peer.destroy();
+        if (++tries > 4) { S.room = mkRoom(); save(); tries = 0; }
+        setTimeout(openPeer, 2500);
+      } else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
+        net = 'Offline — retrying…'; renderTV();
+        setTimeout(() => { if (peer.disconnected || peer.destroyed) { try { peer.destroy(); } catch {} openPeer(); } }, 4000);
+      }
+    });
+  }
+  function onData(c, d) {
+    if (d.t === 'hello') {
+      const seat = [1, 2].find(s => S.p[s].cid === d.cid) || [1, 2].find(s => !S.p[s].cid);
+      if (!seat) { c.send({ t: 'full' }); return; }
+      for (const [k, v] of conns) if (v === seat && k !== c) conns.delete(k);
+      S.p[seat].cid = d.cid;
+      if (d.name) S.p[seat].name = String(d.name).slice(0, 16);
+      conns.set(c, seat);
+      if (S.i === 0) sfx.ding();
+      update();
+      return;
+    }
+    const seat = conns.get(c);
+    if (seat) handle(seat, d);
+  }
+  function broadcast() {
+    for (const [c, seat] of conns) if (c.open) c.send({ t: 'view', view: viewFor(seat) });
+  }
+  function update() { save(); renderTV(); broadcast(); }
+
+  // ---- game logic ----
+  function go(d) {
+    S.i = Math.max(0, Math.min(STEPS.length - 1, S.i + d));
+    S.phase = 'ask'; S.timerEnd = 0;
+    delete S.ans[S.i]; delete S.res[S.i]; delete S.spin[S.i];
+    resolve();
+    if (step().k === 'stamp') sfx.stamp();
+    if (step().k === 'final') sfx.end();
+    update();
+  }
+  function add(seats, pts) { seats.forEach(s => S.p[s].score += pts); }
+  function toast(t) {
+    const el = $('#toast');
+    el.textContent = t; el.className = 'show';
+    clearTimeout(toastT); toastT = setTimeout(() => el.className = '', 3200);
+  }
+  function reveal() {
+    const st = step(), a = S.ans[S.i] || {}, r = resolve();
+    S.phase = 'reveal';
+    let good = false;
+    if (st.k === 'trivia') [1, 2].forEach(s => { if (a[s] === st.a) { S.p[s].score += st.pts || 2; good = true; } });
+    if (st.k === 'guess') { const A = r.w[0]; if (a[1] !== undefined && a[1] === a[2]) { S.p[3 - A].score += st.pts || 3; good = true; } }
+    if (st.k === 'likely') { if (a[1] !== undefined && a[1] === a[2]) { add([1, 2], 1); good = true; } }
+    if (st.k === 'text') good = true;
+    good ? sfx.ding() : sfx.buzz();
+    closeOverlay();
+  }
+  function handle(seat, d) {
+    const st = step();
+    if (d.id !== undefined && d.id !== S.i) return;
+    if (d.t === 'ans') {
+      if (st.k === 'likely' && typeof d.val === 'number') d = { ...d, val: d.val + 1 };
+      if (!ASK.includes(st.k) || S.phase !== 'ask') return;
+      (S.ans[S.i] = S.ans[S.i] || {})[seat] = d.val;
+      if (S.ans[S.i][1] !== undefined && S.ans[S.i][2] !== undefined) reveal();
+      closeOverlay();
+      update();
+    } else if (d.t === 'act') act(d.a, seat);
+  }
+  function act(a) {
+    const st = step(), r = resolve(), pts = st.pts || 2;
+    if (a === 'start' || (a === 'next' && st.k === 'lobby')) { audio(); go(1); return; }
+    if (a === 'next') {
+      if (ASK.includes(st.k) && S.phase === 'ask') return;
+      if (['dare', 'spin', 'final'].includes(st.k)) return;
+      if (st.k === 'secret' && S.phase !== 'reveal') return;
+      go(1);
+    } else if (a === 'timer') {
+      S.timerEnd = Date.now() + (st.secs || 60) * 1000; update();
+    } else if (a === 'spin' && st.k === 'spin' && S.phase === 'ask') {
+      const n = st.items.length, idx = Math.random() * n | 0;
+      S.spin[S.i] = { idx, rot: 360 * 6 + 360 - (idx + .5) * 360 / n };
+      S.phase = 'spinning'; update();
+      clearTimeout(spinT);
+      spinT = setTimeout(() => { if (S.phase === 'spinning') { S.phase = 'reveal'; sfx.ding(); update(); } }, 4400);
+      for (let k = 0; k < 14; k++) setTimeout(sfx.tick, k * k * 22);
+    } else if (a === 'done' || a === 'chicken') {
+      const ok = a === 'done';
+      if (st.k === 'secret' && S.phase === 'ask') {
+        add(r.w, ok ? pts : -1); S.phase = 'reveal'; ok ? sfx.ding() : sfx.buzz(); closeOverlay(); update(); return;
+      }
+      if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal')) {
+        add(r.w, ok ? pts : -1);
+        const who = r.w.length === 2 ? 'You both' : nm(r.w[0]);
+        toast(ok ? `${who} +${pts}! Mission complete.` : `${who} chickened out: −1 point and take a sip!`);
+        ok ? sfx.ding() : sfx.buzz();
+        go(1);
+      }
+    }
+  }
+  // what the TV's big "next" (and the → key) does
+  function tvNext() {
+    audio();
+    const st = step();
+    if (st.k === 'lobby') return act('start');
+    if (ASK.includes(st.k) && S.phase === 'ask') { reveal(); update(); return; }
+    if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal') || (st.k === 'secret' && S.phase === 'ask')) return act('done');
+    if (st.k === 'spin' && S.phase === 'ask') return act('spin');
+    if (st.k === 'spin') return;
+    act('next');
+  }
+
+  // ---- phone views ----
+  function viewFor(seat) {
+    const st = step(), c = city(st), r = resolve(), ph = S.phase;
+    const mine = (S.ans[S.i] || {})[seat];
+    const o = 3 - seat;
+    const V = { id: S.i, col: c.col, city: c.name, me: nm(seat), score: S.p[seat].score };
+    const next = (label = 'Continue') => [{ label, a: 'next' }];
+    const doneBtns = () => [...(st.secs && !S.timerEnd ? [{ label: `Start ${st.secs}s timer`, a: 'timer', ghost: 1 }] : []), { label: 'Done!', a: 'done' }, { label: 'Chicken out (−1 & sip)', a: 'chicken', ghost: 1 }];
+    switch (st.k) {
+      case 'lobby': {
+        const ready = S.p[1].cid && S.p[2].cid;
+        return { ...V, title: `You're on board, ${nm(seat)}`, text: ready ? 'Both passports scanned. Ready for takeoff?' : 'Waiting for your travel partner to scan the code on the TV…', btns: ready ? next('Take off') : [] };
+      }
+      case 'story': return { ...V, title: fill(st.title), text: 'Eyes on the TV.', btns: next() };
+      case 'fly': return { ...V, title: 'In flight', text: `Next stop: ${c.name}, ${c.country}. Seatbelts on.` };
+      case 'arrive': return { ...V, title: `Welcome to ${c.name}`, text: 'Look at the TV.', btns: next("Let's explore") };
+      case 'stamp': return { ...V, title: 'Passport stamped!', text: `Postcard piece found: “${c.piece}”`, btns: next('Onwards') };
+      case 'final': return { ...V, title: 'Welcome home', text: fill(TRIP.prize) };
+      case 'trivia': case 'guess': case 'likely': case 'text': {
+        const q = fill(st.q);
+        if (ph === 'reveal') {
+          let t = 'Check the TV for the answer.';
+          if (st.k === 'trivia') t = mine === st.a ? `Correct! +${st.pts || 2}` : `Not quite. It was: ${st.opts[st.a]}`;
+          return { ...V, title: 'Results are on the TV', text: t, btns: next() };
+        }
+        if (mine !== undefined) return { ...V, title: 'Locked in', text: `Waiting for ${nm(o)}…` };
+        if (st.k === 'text') return { ...V, title: 'Your answer', q, input: 1 };
+        if (st.k === 'likely') return { ...V, title: "Who's more likely…", q, opts: [nm(1), nm(2)] };
+        if (st.k === 'guess') {
+          const A = r.w[0];
+          return { ...V, title: seat === A ? 'Answer honestly about yourself' : `Guess what ${nm(A)} will answer`, q, opts: st.opts.map(fill), buzz: 1 };
+        }
+        return { ...V, title: 'Travel trivia', q, opts: st.opts };
+      }
+      case 'dare': return { ...V, title: fill(st.title), text: fill(st.text), btns: doneBtns() };
+      case 'secret': {
+        if (ph === 'reveal') return { ...V, title: 'Mission revealed on the TV', btns: next() };
+        if (r.w.includes(seat)) return { ...V, title: 'Top secret: for your eyes only', text: fill(st.text), btns: [{ label: 'Mission accomplished', a: 'done' }, { label: 'Chicken out (−1 & sip)', a: 'chicken', ghost: 1 }], buzz: 1 };
+        return { ...V, title: 'Psst…', text: `${nm(r.w[0])} just received a secret mission. Watch them closely…` };
+      }
+      case 'spin': {
+        if (ph === 'ask') return { ...V, title: fill(st.title), text: `The wheel decides what ${both() ? 'you both' : nm(r.w[0])} must do.`, btns: [{ label: 'Spin the wheel', a: 'spin' }] };
+        if (ph === 'spinning') return { ...V, title: 'Spinning…', text: 'Eyes on the TV!' };
+        const it = st.items[S.spin[S.i].idx];
+        return { ...V, title: fill(it.t), text: fill(it.d), btns: doneBtns() };
+      }
+    }
+    return V;
+  }
+  // ---- local (on-TV) answering overlay ----
+  function openOverlay(seat) {
+    const ov = $('#overlay');
+    ov.hidden = false;
+    ov.innerHTML = `<div class="ov-card"><p class="ov-who">Only ${esc(nm(seat))} looks now. ${esc(nm(3 - seat))}, close your eyes!</p><div class="panel"></div><button class="ghost" id="ovx">Close</button></div>`;
+    theme(ov, city(step()));
+    renderPanel(viewFor(seat), ov.querySelector('.panel'), m => handle(seat, m));
+    $('#ovx').onclick = closeOverlay;
+  }
+  function closeOverlay() { const ov = $('#overlay'); ov.hidden = true; ov.innerHTML = ''; }
+
+  // ---- TV rendering ----
+  let bgKey = null, bgFlip = 0;
+  async function setBg(title) {
+    if (title === bgKey) return;
+    bgKey = title;
+    const u = await imgUrl(title);
+    if (bgKey !== title) return;
+    const layers = document.querySelectorAll('#bg .layer');
+    bgFlip ^= 1;
+    layers[bgFlip].style.backgroundImage = u ? `url("${u}")` : 'none';
+    layers[bgFlip].classList.add('on'); layers[bgFlip ^ 1].classList.remove('on');
+  }
+  const spice = n => n ? `<span class="spice" title="Spice ${n}/5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'hot' : ''}"></i>`).join('')}<b>Spice ${n}/5</b></span>` : '';
+  const whoLabel = () => both() ? 'Both of you' : nm(resolve().w[0]);
+
+  function hud(st) {
+    const route = CITIES.map((c, i) => `<li class="${i < st.c || (i === st.c && st.k === 'stamp') || st.k === 'final' ? 'done' : i === st.c && st.k !== 'lobby' ? 'here' : ''}">${esc(c.name)}</li>`).join('');
+    const sc = [1, 2].map(s => `<div class="score"><i class="${online(s) ? 'on' : ''}"></i><span>${esc(nm(s))}</span><b>${S.p[s].score}</b></div>`).join('');
+    return `<div class="brand">Passport for Two</div><ol class="route">${route}</ol><div class="scores">${sc}</div>`;
+  }
+  function status(st) {
+    if (!ASK.includes(st.k) || S.phase !== 'ask') return '';
+    const a = S.ans[S.i] || {};
+    return `<div class="status">${[1, 2].map(s => a[s] !== undefined
+      ? `<span class="chip on">${esc(nm(s))} locked in</span>`
+      : `<span class="chip">${esc(nm(s))} thinking… <button class="mini" data-local="${s}">answer on TV</button></span>`).join('')}</div>`;
+  }
+  function optsHtml(st, list) {
+    const a = S.ans[S.i] || {}, rev = S.phase === 'reveal';
+    return `<div class="opts">${list.map((o, i) => {
+      const val = st.k === 'likely' ? i + 1 : i;
+      const pick = [1, 2].filter(s => a[s] === val).map(s => `<em>${esc(nm(s))}</em>`).join('');
+      const cls = rev ? (st.k === 'trivia' ? (i === st.a ? 'right' : 'wrong') : (pick ? 'picked' : 'dim')) : '';
+      return `<div class="opt ${cls}"><span class="ol">${'ABCD'[i]}</span><span class="ot">${esc(o)}</span>${rev ? `<span class="tags">${pick}</span>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+  function resultLine(st) {
+    if (S.phase !== 'reveal') return '';
+    const a = S.ans[S.i] || {}, r = resolve();
+    let t = '';
+    if (st.k === 'trivia') {
+      const w = [1, 2].filter(s => a[s] === st.a);
+      t = w.length === 2 ? `Both right! +${st.pts || 2} each` : w.length ? `${nm(w[0])} gets it! +${st.pts || 2}` : 'Nobody got it. The world is full of surprises.';
+    }
+    if (st.k === 'guess') {
+      const A = r.w[0];
+      t = a[1] === undefined || a[2] === undefined ? 'Someone skipped. Suspicious…' : a[1] === a[2] ? `${nm(3 - A)} knows ${nm(A)} by heart! +${st.pts || 3}` : `Wrong! ${nm(3 - A)} owes ${nm(A)} a kiss for that one.`;
+    }
+    if (st.k === 'likely') t = a[1] !== undefined && a[1] === a[2] ? 'Perfectly in sync: +1 each' : 'You disagree! Each argue your case in 20 seconds.';
+    return `<p class="result">${esc(t)}</p>${st.after ? `<p class="after">${esc(fill(st.after))}</p>` : ''}`;
+  }
+  function timerHtml(st) {
+    if (!st.secs) return '';
+    return S.timerEnd ? `<div id="timer" class="timer"></div>` : `<button class="ghost" data-a="timer">Start ${st.secs}s timer</button>`;
+  }
+  function wheel(st) {
+    const n = st.items.length, R = 200;
+    const sp = S.spin[S.i];
+    const cols = [city(st).col[1], city(st).col[2], '#ffffff'];
+    const slices = st.items.map((it, i) => {
+      const a0 = (i / n) * 2 * Math.PI - Math.PI / 2, a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 2, am = (a0 + a1) / 2;
+      const p = a => `${R + R * Math.cos(a)},${R + R * Math.sin(a)}`;
+      const tx = R + R * .6 * Math.cos(am), ty = R + R * .6 * Math.sin(am);
+      let deg = am * 180 / Math.PI; if (Math.cos(am) < -0.01) deg += 180;
+      return `<path d="M${R},${R} L${p(a0)} A${R},${R} 0 0 1 ${p(a1)} Z" fill="${cols[i % (n % 3 === 1 ? 2 : 3)]}" stroke="rgba(0,0,0,.25)"/>
+        <text x="${tx}" y="${ty}" transform="rotate(${deg} ${tx} ${ty})" text-anchor="middle" dominant-baseline="middle">${esc(fill(it.t))}</text>`;
+    }).join('');
+    const rot = sp ? sp.rot : 0;
+    return `<div class="wheel"><div class="pointer"></div><svg viewBox="0 0 ${2 * R} ${2 * R}" id="wh" style="transform:rotate(${S.phase === 'spinning' ? 0 : rot}deg)" data-rot="${rot}">${slices}<circle cx="${R}" cy="${R}" r="26" fill="var(--c1)"/></svg></div>`;
+  }
+  const proj = ([lat, lon]) => [(lon + 180) / 360 * 1000, (90 - lat) / 180 * 500];
+  function km(a, b) {
+    const r = x => x * Math.PI / 180, dLat = r(b[0] - a[0]), dLon = r(b[1] - a[1]);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLon / 2) ** 2;
+    return Math.round(12742 * Math.asin(Math.sqrt(h)));
+  }
+  function flyMap(st) {
+    const from = CITIES[st.c - 1], to = CITIES[st.c];
+    const arc = (a, b) => { const [x1, y1] = proj(a.ll), [x2, y2] = proj(b.ll); const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - Math.abs(x2 - x1) * .25 - 30; return `M${x1},${y1} Q${mx},${my} ${x2},${y2}`; };
+    let grid = '';
+    for (let x = 0; x <= 1000; x += 1000 / 24) grid += `<line x1="${x}" y1="0" x2="${x}" y2="500"/>`;
+    for (let y = 0; y <= 500; y += 500 / 12) grid += `<line x1="0" y1="${y}" x2="1000" y2="${y}"/>`;
+    const past = CITIES.slice(1, st.c).map((c, i) => `<path class="leg" d="${arc(CITIES[i], c)}"/>`).join('');
+    const pts = CITIES.map((c, i) => { const [x, y] = proj(c.ll); return `<g class="${i < st.c ? 'been' : i === st.c ? 'to' : ''}"><circle cx="${x}" cy="${y}" r="${i === st.c ? 9 : 6}"/><text x="${x}" y="${y - 16}" text-anchor="middle">${esc(c.name)}</text></g>`; }).join('');
+    const d = arc(from, to);
+    return `<div class="pass"><div><small>From</small><b>${esc(from.name)}</b></div><div class="plane-ico">✈</div><div><small>To</small><b>${esc(to.name)}</b></div>
+      <div><small>Distance</small><b>${km(from.ll, to.ll).toLocaleString()} km</b></div><div><small>Seats</small><b>${esc(nm(1))} &amp; ${esc(nm(2))}</b></div><div><small>Class</small><b>Couch, first</b></div></div>
+      <svg class="map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet"><g class="grid">${grid}</g>${past}
+      <path id="cur" class="leg cur" pathLength="1" d="${d}"/>${pts}
+      <g class="plane" id="plane"><path d="M18 0 L-10 -3 L-15 -10 L-18 -10 L-15 -2 L-15 2 L-18 10 L-15 10 L-10 3 Z M4 -2 L-5 -19 L-10 -19 L-5 -2 Z M4 2 L-5 19 L-10 19 L-5 2 Z"/></g></svg>`;
+  }
+  function postcard(n, all) {
+    return `<div class="postcard"><div class="pc-text">${CITIES.map((c, i) => i < n ? `<span class="piece">${esc(c.piece)}</span>` : `<span class="piece missing"></span>`).join(' ')}</div>${all ? `<p class="sig">${esc(fill(TRIP.signoff))}</p>` : ''}</div>`;
+  }
+
+  function stage(st) {
+    const c = city(st);
+    switch (st.k) {
+      case 'lobby': {
+        const qr = qrcode(0, 'M'); qr.addData(joinUrl()); qr.make();
+        const pl = [1, 2].map(s => `<div class="pchip ${S.p[s].cid ? 'on' : ''}"><b>${esc(S.p[s].cid ? nm(s) : 'Passenger ' + s)}</b><span>${S.p[s].cid ? (online(s) ? 'Passport scanned' : 'Phone asleep: reopen the link') : 'Waiting for a phone…'}</span></div>`).join('');
+        return `<div class="lobby"><div class="copy"><p class="kicker">A date-night adventure for two</p><h1>${esc(TRIP.title)}</h1><p class="lede">${esc(TRIP.tagline)}</p>
+          <div class="pls">${pl}</div><div class="row"><button data-a="start">Start the adventure</button><button class="ghost" data-a="reset">New game</button><button class="ghost" data-a="fs">Full screen</button></div>
+          <p class="small">On the TV: → or Space moves on, ← goes back, F toggles full screen. No phones? Use “answer on TV”.</p></div>
+          <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan with <b>both</b> phones</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Airline online' : esc(net)}</span></div></div>`;
+      }
+      case 'story': return `<div class="card"><p class="kicker">${esc(st.kicker || c.name)}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p></div>`;
+      case 'arrive': return `<div class="card arrive"><p class="kicker">Now landing · ${esc(c.country)}</p><h1 class="city">${esc(c.name)}</h1><p class="lede">${esc(fill(c.intro))}</p><p class="fact"><b>Did you know?</b> ${esc(c.fact)}</p></div>`;
+      case 'fly': return `<div class="fly">${flyMap(st)}</div>`;
+      case 'stamp': {
+        const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${esc(x.name)}</span><small>${i <= st.c ? 'Visited' : '—'}</small></div>`).join('');
+        return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}</div></div>`;
+      }
+      case 'trivia': case 'guess': case 'likely': case 'text': {
+        const r = resolve();
+        const label = st.k === 'trivia' ? `Travel trivia · ${st.pts || 2} points` : st.k === 'guess' ? `How well do you know ${nm(r.w[0])}? · ${nm(r.w[0])} answers honestly, ${nm(3 - r.w[0])} guesses` : st.k === 'likely' ? "Who's more likely… · vote on your phones" : 'Both answer on your phones';
+        let body = '';
+        if (st.k === 'text') {
+          const a = S.ans[S.i] || {};
+          body = S.phase === 'reveal' ? `<div class="answers">${[1, 2].map(s => `<div class="ans"><small>${esc(nm(s))}</small><p>${esc(a[s] ?? '(skipped)')}</p></div>`).join('')}</div>` : '';
+        } else body = optsHtml(st, st.k === 'likely' ? [nm(1), nm(2)] : st.opts.map(fill));
+        const fact = S.phase === 'reveal' && st.fact ? `<p class="fact">${esc(st.fact)}</p>` : '';
+        return `<div class="qcard"><p class="kicker">${esc(label)}</p><h2>${esc(fill(st.q))}</h2>${body}${status(st)}${resultLine(st)}${fact}</div>`;
+      }
+      case 'dare': return `<div class="card dare">${spice(st.spice)}<p class="kicker">Dare · ${esc(whoLabel())}${st.pts ? ` · ${st.pts} points` : ''}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p>
+        <div class="row">${timerHtml(st)}<button data-a="done">Done!</button><button class="ghost" data-a="chicken">Chicken out</button></div><p class="small">Chickening out costs 1 point and a sip of your drink.</p></div>`;
+      case 'secret': {
+        const A = resolve().w[0];
+        if (S.phase === 'reveal') return `<div class="card secret">${spice(st.spice)}<p class="kicker">Mission declassified</p><h2>${esc(nm(A))}'s secret mission was…</h2><p class="lede">${esc(fill(st.text))}</p><p class="small">Did ${esc(nm(3 - A))} notice? Be honest.</p></div>`;
+        return `<div class="card secret">${spice(st.spice)}<div class="envelope"></div><p class="kicker">Top secret</p><h1>A secret mission for ${esc(nm(A))}</h1><p class="lede">${esc(nm(A))}, check your phone. ${esc(nm(3 - A))}, keep your eyes open: something is about to happen…</p>
+          <div class="row"><button class="ghost" data-local="${A}">Show on TV for ${esc(nm(A))} only</button><button data-a="done">Mission accomplished</button></div></div>`;
+      }
+      case 'spin': {
+        const res = S.phase === 'reveal' ? st.items[S.spin[S.i].idx] : null;
+        return `<div class="spinwrap">${wheel(st)}<div class="card">${spice(st.spice)}<p class="kicker">${esc(fill(st.title))} · ${esc(whoLabel())}</p>${res
+          ? `<h1>${esc(fill(res.t))}</h1><p class="lede">${esc(fill(res.d))}</p><div class="row">${timerHtml(st)}<button data-a="done">Done!</button><button class="ghost" data-a="chicken">Chicken out</button></div>`
+          : S.phase === 'spinning' ? '<h1>Round and round…</h1>' : `<h1>Spin the wheel</h1><p class="lede">${esc(fill(st.text || 'Fate decides your next dare.'))}</p><div class="row"><button data-a="spin">Spin!</button></div>`}</div></div>`;
+      }
+      case 'final': {
+        const [a, b] = [S.p[1].score, S.p[2].score];
+        const head = a === b ? "It's a tie. You both win." : `${nm(a > b ? 1 : 2)} wins the trip!`;
+        return `<div class="final"><div><p class="kicker">Welcome home</p><h1>${esc(head)}</h1><div class="finals">${[1, 2].map(s => `<div><small>${esc(nm(s))}</small><b>${S.p[s].score}</b></div>`).join('')}</div><p class="lede">${esc(fill(TRIP.prize))}</p></div>
+          <div><p class="kicker">The postcard, finally complete</p>${postcard(CITIES.length, true)}</div></div>`;
+      }
+    }
+    return '';
+  }
+
+  let tick;
+  function renderTV() {
+    const st = step(), c = city(st);
+    theme(document.body, c);
+    setBg(st.img || c.img);
+    $('#hud').innerHTML = hud(st);
+    const sg = $('#stage');
+    sg.className = `k-${st.k} ph-${S.phase}`;
+    sg.innerHTML = stage(st) + (st.k === 'lobby' || st.k === 'final' ? '' : `<button id="nextBtn" class="ghost" title="Next (→)">Next ›</button>`);
+    if (st.k === 'spin' && S.phase === 'spinning') requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('#wh'); if (w) { w.classList.add('go'); w.style.transform = `rotate(${w.dataset.rot}deg)`; } }));
+    clearTimeout(flyT);
+    if (st.k === 'fly') {
+      const i = S.i; flyT = setTimeout(() => { if (S.i === i) go(1); }, 6500);
+      const path = $('#cur'), pl = $('#plane'), L = path.getTotalLength(), t0 = performance.now();
+      const fr = now => {
+        if (!pl.isConnected) return;
+        const k = Math.min(1, (now - t0) / 5000), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+        const p = path.getPointAtLength(e * L), q = path.getPointAtLength(Math.min(L, e * L + 1));
+        const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+        pl.setAttribute('transform', `translate(${p.x},${p.y}) rotate(${k < 1 ? ang : pl.dataset.a || ang})`);
+        if (k < 1) { pl.dataset.a = ang; requestAnimationFrame(fr); }
+      };
+      requestAnimationFrame(fr);
+    }
+    clearInterval(tick);
+    if (S.timerEnd) {
+      const t = () => {
+        const el = $('#timer'); if (!el) return;
+        const left = Math.max(0, Math.ceil((S.timerEnd - Date.now()) / 1000));
+        el.textContent = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : "Time's up!";
+        el.classList.toggle('low', left <= 10);
+        if (!left) { clearInterval(tick); sfx.end(); }
+      };
+      t(); tick = setInterval(t, 250);
+    }
+  }
+
+  $('#stage').addEventListener('click', e => {
+    audio();
+    const a = e.target.closest('[data-a]'), l = e.target.closest('[data-local]');
+    if (e.target.closest('#nextBtn')) return tvNext();
+    if (l) return openOverlay(+l.dataset.local);
+    if (!a) return;
+    const k = a.dataset.a;
+    if (k === 'reset') { const room = S.room; S = fresh(); S.room = room; for (const c of conns.keys()) c.close(); conns.clear(); update(); return; }
+    if (k === 'fs') return fs();
+    act(k);
+  });
+  function fs() { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} }
+  addEventListener('keydown', e => {
+    if (!$('#overlay').hidden) { if (e.key === 'Escape') closeOverlay(); return; }
+    if (['ArrowRight', ' ', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); tvNext(); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+    if (e.key === 'f' || e.key === 'F') fs();
+    if (e.key === 't' || e.key === 'T') act('timer');
+  });
+
+  // preload every picture of the trip
+  STEPS.forEach(s => imgUrl(s.img || city(s).img));
+  resolve();
+  renderTV();
+  openPeer();
+}
+
+ROOM ? phone() : host();
+}
