@@ -205,3 +205,4 @@ body.phone .kicker{font-size:.72em}
 .rules{list-style:none;padding:0;margin:.6em 0 1em;display:grid;gap:.5em;font-size:1.25em}
 .rules li{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);border-radius:.8em;padding:.5em .9em}
 .rules b{color:var(--c2)}
+.sy.rm{opacity:1}.sy.rm strong{margin-left:0;order:-1;min-width:4.5em}

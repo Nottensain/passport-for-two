@@ -72,7 +72,7 @@ function markSeen(ids) {
   ids.forEach(id => { seen[id] = (seen[id] || 0) + 1; });
   store.set('seen', seen);
 }
-const TIMED = { mc: 20, tf: 12, num: 30, who: 25, sync: 20, hal: 60, wager: 25 };
+const TIMED = { mc: 20, tf: 12, num: 30, who: 25, sync: 20, room: 30, hal: 60, wager: 25 };
 const ANSWER = Object.keys(TIMED);
 
 // ---------- sound ----------
@@ -373,7 +373,7 @@ function host() {
   const ans = () => (S.ans[S.i] = S.ans[S.i] || {});
   const res = () => (S.res[S.i] = S.res[S.i] || {});
   const joinUrl = () => location.origin + location.pathname + '?room=' + S.room + '&k=' + S.key + (PS ? `&ps=${PS}&pp=${Q.get('pp') || 9000}` : '') + (Q.get('mq') ? '&mq=' + encodeURIComponent(Q.get('mq')) : '');
-  const stat = s => (S.stats[s] = S.stats[s] || { right: 0, asked: 0, tsum: 0, tn: 0, reads: 0, fooled: 0, sync: 0, act: 0, best: 0 });
+  const stat = s => (S.stats[s] = S.stats[s] || { right: 0, asked: 0, tsum: 0, tn: 0, reads: 0, fooled: 0, sync: 0, act: 0, room: 0, best: 0 });
   const ranked = () => seats().slice().sort((a, b) => S.p[b].score - S.p[a].score || nm(a).localeCompare(nm(b)));
   const rankOf = s => { const r = ranked(); const sc = S.p[s].score; return r.findIndex(x => S.p[x].score === sc) + 1; };
 
@@ -500,7 +500,7 @@ function host() {
     if (st.k === 'who') return seats().filter(s => s !== res().author);
     return seats();
   }
-  function allIn() { const a = ans(); const e = expected(); return e.length && e.every(s => a[s] !== undefined); }
+  function allIn() { const a = ans(); const e = expected(); return e.length && e.every(s => a[s] !== undefined && (step().k !== 'room' || a[s].g !== undefined)); }
 
   function reveal() {
     const st = step(), a = ans();
@@ -535,6 +535,14 @@ function host() {
         const ok = pair.length > 1 && vals.every(v => v !== undefined && v === vals[0]);
         if (ok) { pair.forEach(s => { award(s, 400); stat(s).sync++; }); anyRight = true; }
       }
+    } else if (st.k === 'room') {
+      const Y = seats().filter(s => a[s] && a[s].y).length;
+      res().yes = Y;
+      for (const s of seats()) {
+        if (!a[s] || a[s].g === undefined) continue;
+        const off = Math.abs(a[s].g - Y);
+        if (off === 0) { award(s, 600); stat(s).room++; anyRight = true; } else if (off === 1) { award(s, 250); anyRight = true; }
+      }
     } else if (st.k === 'hal') {
       for (const s of seats()) if (a[s]) award(s, 200);
       anyRight = true;
@@ -562,6 +570,13 @@ function host() {
       if (st.k === 'wager' && S.phase === 'bet') return;
       if (!ANSWER.includes(st.k) || S.phase !== 'ask') return;
       if (!expected().includes(seat)) return;
+      if (st.k === 'room') {
+        const v = +d.val, cur = ans()[seat];
+        if (!cur) { if (v !== 0 && v !== 1) return; ans()[seat] = { y: v === 0, t: Date.now() - S.qStart }; }
+        else { if (!Number.isInteger(v) || v < 0 || v > seats().length) return; cur.g = v; closeOverlay(); }
+        if (allIn()) { clearTimeout(revealT); revealT = setTimeout(() => { if (S.phase === 'ask' && step() === st) { reveal(); update(); } }, 700); }
+        update(); return;
+      }
       let v = d.val;
       if (st.k === 'num') { v = +v; if (!isFinite(v)) return; }
       else if (st.k === 'hal') { v = String(v).slice(0, 100); }
@@ -738,6 +753,13 @@ function host() {
         }
         return { ...V, title: `${A.got || 0} guessed!`, text: isA || isG ? gained() : 'Next duo up.', ...cont() };
       }
+      case 'room': {
+        const N = seats().length, Y = res().yes;
+        if (ph === 'reveal') { const g = a && a.g; const off = g === undefined ? -1 : Math.abs(g - Y); return { ...V, title: off === 0 ? 'Spot on! 🔮' : off === 1 ? 'So close!' : `It was ${Y}`, text: `${Y} of ${N} said yes.${g !== undefined ? ` You guessed ${g}.` : ''}\n${gained()}`, ...cont() }; }
+        if (!a) return { ...V, kicker: 'Read the room · only you see this', q: st.q, opts: ['Yes 🙋', 'No 🙅'], ...timer(), buzz: 1 };
+        if (a.g === undefined) return { ...V, kicker: `You said ${a.y ? 'yes' : 'no'}. Now guess:`, q: `How many of the ${N} of you said yes?`, opts: Array.from({ length: N + 1 }, (_, i) => String(i)), plain: 1, ...timer() };
+        return { ...V, title: 'Locked in ✓', text: `You said ${a.y ? 'yes' : 'no'} and guessed ${a.g}. You can still change your guess.`, opts: Array.from({ length: N + 1 }, (_, i) => String(i)), plain: 1, sel: a.g, ...timer() };
+      }
       case 'hal': {
         if (ph === 'reveal') return { ...V, title: 'Hallelujah 🙏', text: 'Look at the TV.', ...cont() };
         if (a) return { ...V, title: 'Thank you ✓', text: answered(), ...timer() };
@@ -840,7 +862,7 @@ function host() {
   function chips(st) {
     if (S.phase !== 'ask' || !ANSWER.includes(st.k)) return '';
     const a = ans();
-    return `<div class="status">${expected().map(s => a[s] !== undefined
+    return `<div class="status">${expected().map(s => a[s] !== undefined && (st.k !== 'room' || a[s].g !== undefined)
       ? `<span class="chip on">${esc(em(s))} ${esc(nm(s))} ✓</span>`
       : `<button class="chip" data-local="${s}" title="Answer on the TV for ${esc(nm(s))}">${esc(em(s))} ${esc(nm(s))}…</button>`).join('')}</div>`;
   }
@@ -868,7 +890,7 @@ function host() {
           <p class="small">© = captain: their phone moves the game on. Click a player to make them captain. TV keys: → or Space next, ← back, F full screen.</p></div>
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan to join · up to ${MAXP} players</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Game online' : esc(net)}${R && R.up ? ' · backup route ready' : ''}</span></div></div>`;
       }
-      case 'open': return `<div class="intro open"><p class="kicker">Previously, on 2026…</p><h1 class="mega">${esc(DATA.open.title)}</h1><ol class="rules"><li><b>12 rounds</b>, January to December, plus a few surprises.</li><li><b>Answer on your phone.</b> Right and fast scores most.</li><li><b>Live leaderboard</b> on the right. Watch it move.</li><li><b>🥂 Checkpoints:</b> last place sips their mimosa.</li><li><b>Captain ©</b> ${esc(S.cap ? em(S.cap) + ' ' + nm(S.cap) : '')} moves the game on.</li></ol><p class="lede">${seats().length} players. One winner. Let's rewind.</p></div>`;
+      case 'open': return `<div class="intro open"><p class="kicker">Previously, on 2026…</p><h1 class="mega">${esc(DATA.open.title)}</h1><ol class="rules"><li><b>${ROUNDS.length} rounds</b>, January to December: about ${STEPS.filter(x => !['lobby', 'open', 'intro', 'duos', 'stand', 'final'].includes(x.k)).length} questions and challenges.</li><li><b>Answer on your phone.</b> Right and fast scores most.</li><li><b>Live leaderboard</b> on the right. Watch it move.</li><li><b>🥂 Checkpoints:</b> last place sips their mimosa.</li><li><b>Captain ©</b> ${esc(S.cap ? em(S.cap) + ' ' + nm(S.cap) : '')} moves the game on.</li></ol><p class="lede">${seats().length} players. One winner. Let's rewind.</p></div>`;
       case 'intro': return `<div class="intro"><p class="kicker">Round ${st.r + 1} of ${ROUNDS.length} · ${esc(rd.sub)}</p><h1 class="mega">${esc(rd.title)}</h1>${rd.story ? `<p class="story">${esc(rd.story)}</p>` : ''}<p class="emo">${esc(rd.emo)}</p><p class="lede">${esc(rd.how)}</p></div>`;
       case 'duos': return `<div class="intro"><p class="kicker">Duo draw</p><h1>Your random duos</h1><div class="duos">${(S.duos || []).map((p, i) => `<div class="duo" style="--i:${i}">${p.map(s => `<span>${esc(em(s))} ${esc(nm(s))}</span>`).join('<i>+</i>')}</div>`).join('')}</div><p class="lede">Find your partner. Sit together.</p></div>`;
       case 'stand': {
@@ -918,6 +940,16 @@ function host() {
         if (S.phase === 'ask') return `<div class="intro act"><p class="kicker">Act it out · duo ${n}</p><h1>${who}</h1><div class="count"><b>${A.got || 0}</b><small>guessed</small></div>${bar()}<p class="small">Only ${esc(nm(A.actor))}'s phone shows the 2026 moments.</p></div>`;
         return `<div class="intro"><p class="kicker">Act it out · duo ${n}</p><h1>${A.got || 0} guessed!</h1><ul class="items">${st.items.map((t, i) => `<li class="${A.log && A.log[i] ? 'ok' : A.log && A.log[i] === 0 ? 'no' : 'na'}">${esc(t)}</li>`).join('')}</ul><p class="lede">+${250 * (A.got || 0)} each for ${[A.actor, ...(A.guessers || [])].map(x => `${esc(em(x))} ${esc(nm(x))}`).join(' & ')}.</p></div>`;
       }
+      case 'room': {
+        const a = ans(), N = seats().length;
+        let body = '<p class="lede">Answer secretly on your phone, then guess how many of you said yes.</p>';
+        if (S.phase === 'reveal') {
+          const Y = res().yes || 0;
+          const col = (lab, f) => `<div class="sy rm"><strong>${lab}</strong>${seats().filter(f).map(s => `<span>${esc(em(s))} ${esc(nm(s))}</span>`).join('') || '<span>nobody</span>'}</div>`;
+          body = `<div class="bigans">${Y} <small>of ${N} said yes</small></div><div class="syncs">${col('🙋 Yes', s => a[s] && a[s].y)}${col('🙅 No', s => a[s] && !a[s].y)}</div><div class="votes">${seats().filter(s => a[s] && a[s].g !== undefined).map(s => `<span class="${Math.abs(a[s].g - Y) <= 1 ? 'ok' : ''}">${esc(em(s))} ${esc(nm(s))} guessed ${a[s].g}${S.last[s] ? ` +${S.last[s]}` : ''}</span>`).join('')}</div>`;
+        }
+        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · ${st.j + 1}/${st.n}</p><h2>${esc(st.q)}</h2>${body}${bar()}${chips(st)}</div>`;
+      }
       case 'hal': {
         const a = ans();
         const body = S.phase === 'reveal' ? `<div class="wall">${seats().filter(s => a[s]).map((s, i) => `<div class="note" style="--r:${(i * 37 % 10) - 5}deg"><p>${esc(a[s].v)}</p><small>${esc(em(s))} ${esc(nm(s))}</small></div>`).join('')}</div>` : '<p class="lede">Type it on your phone. Small and real is perfect.</p>';
@@ -943,6 +975,7 @@ function host() {
       ['⚡', 'Fastest fingers', fast, v => `${(-v / 1000).toFixed(1)}s average`],
       ['🕵️', 'Best mind reader', pick(s => st(s).reads), v => `${v} confessions cracked`],
       ['🤥', 'Master bluffer', pick(s => st(s).fooled), v => `fooled ${v} times`],
+      ['🔮', 'Reads the room best', pick(s => st(s).room), v => `${v} spot-on guesses`],
       ['🎭', 'Charades star', pick(s => st(s).act), v => `${v} moments guessed`],
       ['🚀', 'Biggest single jump', pick(s => st(s).best), v => `+${v} in one go`],
     ].filter(x => x[2]);
