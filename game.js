@@ -88,19 +88,34 @@ const sfx = {
 function renderPanel(v, el, send) {
   const head = `<div class="ph-top"><span>${esc(v.city)}</span><span>${esc(v.me)} · ${v.score} pts</span></div>`;
   let body = '';
+  if (v.mission) body += `<div class="ph-mission"><b>Your secret mission</b><p>${esc(v.mission)}</p><div class="row"><button data-m="mok">Mission accomplished</button><button class="ghost" data-m="mfail">I chickened out</button></div></div>`;
   if (v.title) body += `<h2>${esc(v.title)}</h2>`;
   if (v.text) body += `<p class="ph-text">${esc(v.text)}</p>`;
   if (v.q) body += `<p class="ph-q">${esc(v.q)}</p>`;
   if (v.opts) body += `<div class="ph-opts">${v.opts.map((o, i) => `<button data-o="${i}">${esc(o)}</button>`).join('')}</div>`;
   if (v.input) body += `<form class="ph-form"><textarea maxlength="140" rows="3" placeholder="Type your answer…"></textarea><button>Send</button></form>`;
   if (v.photo) body += `<label class="ph-photo"><input type="file" accept="image/*" hidden><span>Take or choose a photo</span></label><p class="ph-up" hidden>Sending to the TV…</p>`;
+  if (v.timerLeft > 0) body += `<div class="ph-timer" aria-live="polite"></div>`;
+  if (v.links) body += `<div class="ph-links">${v.links.map(l => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>`;
   if (v.btns) body += `<div class="ph-btns">${v.btns.map((b, i) => `<button data-b="${i}" class="${b.ghost ? 'ghost' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
   el.innerHTML = head + `<div class="ph-body">${body}</div>`;
   el.onclick = e => {
-    const o = e.target.closest('[data-o]'), b = e.target.closest('[data-b]');
+    const o = e.target.closest('[data-o]'), b = e.target.closest('[data-b]'), m = e.target.closest('[data-m]');
+    if (m) send({ t: 'act', a: m.dataset.m });
     if (o) send({ t: 'ans', id: v.id, val: +o.dataset.o });
     if (b) send({ t: 'act', id: v.id, a: v.btns[+b.dataset.b].a });
   };
+  clearInterval(el._t);
+  const tm = el.querySelector('.ph-timer');
+  if (tm) {
+    const end = Date.now() + v.timerLeft;
+    const t = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      tm.textContent = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : "Time's up!";
+      if (!left) { clearInterval(el._t); try { navigator.vibrate && navigator.vibrate([300, 100, 300]); } catch {} }
+    };
+    t(); el._t = setInterval(t, 250);
+  }
   const fi = el.querySelector('.ph-photo input');
   if (fi) fi.onchange = async () => {
     const file = fi.files[0]; if (!file) return;
@@ -181,6 +196,19 @@ async function relay(K, topics, onMsg, onUp) {
     },
   };
 }
+
+// keep the screen awake while playing (phones and laptop)
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch {}
+}
+addEventListener('pointerdown', keepAwake, true);
+document.addEventListener('visibilitychange', keepAwake);
 
 // =====================================================================
 // PHONE
@@ -437,11 +465,20 @@ function host() {
       clearTimeout(spinT);
       spinT = setTimeout(() => { if (S.phase === 'spinning') { S.phase = 'reveal'; sfx.ding(); update(); } }, 4400);
       for (let k = 0; k < 14; k++) setTimeout(sfx.tick, k * k * 22);
+    } else if ((a === 'accept' || a === 'done') && st.k === 'secret') {
+      S.mis = { c: st.c, seat: r.w[0], text: fill(st.text), pts, st: 'active' };
+      closeOverlay(); toast(`${nm(r.w[0])} accepted a secret mission…`); go(1);
+    } else if ((a === 'mok' || a === 'mfail') && S.mis && S.mis.st === 'active') {
+      const ok = a === 'mok';
+      S.mis.st = ok ? 'done' : 'fail';
+      add([S.mis.seat], ok ? S.mis.pts : -1);
+      toast(ok ? `${nm(S.mis.seat)} just pulled off a secret mission. It'll be revealed at the stamp…` : `${nm(S.mis.seat)} chickened out of a secret mission: −1 and a sip!`);
+      ok ? sfx.ding() : sfx.buzz();
+      update();
+    } else if (a === 'chicken' && st.k === 'secret') {
+      add(r.w, -1); toast(`${nm(r.w[0])} refused the mission: −1 and a sip!`); sfx.buzz(); go(1);
     } else if (a === 'done' || a === 'chicken') {
       const ok = a === 'done';
-      if (st.k === 'secret' && S.phase === 'ask') {
-        add(r.w, ok ? pts : -1); S.phase = 'reveal'; ok ? (sfx.ding(), confetti()) : sfx.buzz(); closeOverlay(); update(); return;
-      }
       if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal')) {
         add(r.w, ok ? pts : -1);
         const who = r.w.length === 2 ? 'You both' : nm(r.w[0]);
@@ -457,7 +494,8 @@ function host() {
     const st = step();
     if (st.k === 'lobby') return act('start');
     if (ASK.includes(st.k) && S.phase === 'ask') { reveal(); update(); return; }
-    if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal') || (st.k === 'secret' && S.phase === 'ask')) return act('done');
+    if (st.k === 'secret') return act('accept');
+    if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal')) return act('done');
     if (st.k === 'spin' && S.phase === 'ask') return act('spin');
     if (st.k === 'photo' && S.phase === 'ask') return act('skip');
     if (st.k === 'spin') return;
@@ -470,22 +508,31 @@ function host() {
     const mine = (S.ans[S.i] || {})[seat];
     const o = 3 - seat;
     const V = { id: S.i, col: c.col, city: c.name, me: nm(seat), score: S.p[seat].score };
+    if (S.mis && S.mis.st === 'active' && S.mis.seat === seat && st.k !== 'secret') V.mission = S.mis.text;
+    if (S.timerEnd && (st.k === 'dare' || st.k === 'spin')) V.timerLeft = Math.max(0, S.timerEnd - Date.now());
+    const play = q => q ? [{ label: '▶ Play on YouTube', href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) }, { label: '▶ Play on Spotify', href: 'https://open.spotify.com/search/' + encodeURIComponent(q) }] : null;
     const next = (label = 'Continue') => [{ label, a: 'next' }];
-    const doneBtns = () => [...(st.secs && !S.timerEnd ? [{ label: `Start ${st.secs}s timer`, a: 'timer', ghost: 1 }] : []), { label: 'Done!', a: 'done' }, { label: 'Chicken out (−1 & sip)', a: 'chicken', ghost: 1 }];
+    const doneBtns = () => {
+      const w = r.w, me = w.includes(seat), A = nm(w[0]);
+      const ok = w.length === 2 ? 'We did it!' : me ? 'I did it!' : `${A} did it!`;
+      const no = w.length === 2 ? 'We chicken out (−1 & sip)' : me ? 'Chicken out (−1 & sip)' : `${A} chickened out`;
+      return [...(st.secs && !S.timerEnd ? [{ label: `Start the ${st.secs}s timer`, a: 'timer', ghost: 1 }] : []), { label: ok, a: 'done' }, { label: no, a: 'chicken', ghost: 1 }];
+    };
     switch (st.k) {
       case 'lobby': {
         const ready = S.p[1].cid && S.p[2].cid;
-        return { ...V, title: `You're on board, ${nm(seat)}`, text: ready ? 'Both passports scanned. Ready for takeoff?' : 'Waiting for your travel partner to scan the code on the TV…', btns: ready ? next('Take off') : [] };
+        return { ...V, title: `You're on board, ${nm(seat)}`, text: ready ? 'Both passports scanned.\n\nBefore take-off: drinks poured, something sweet within reach, blanket on the couch, speaker connected, baby monitor on. This phone stays awake while you play.' : 'Waiting for your travel partner to scan the code on the TV…', btns: ready ? next('Take off') : [] };
       }
       case 'story': return { ...V, title: fill(st.title), text: 'Eyes on the TV.', btns: next() };
       case 'fly': return { ...V, title: 'In flight', text: `Next stop: ${c.name}, ${c.country}. Seatbelts on.` };
-      case 'arrive': return { ...V, title: `Welcome to ${c.name}`, text: c.music ? `Soundtrack for this stop. Put this on your speaker:\n♫ ${c.music}` : 'Look at the TV.', btns: next("Let's explore") };
+      case 'arrive': return { ...V, title: `Welcome to ${c.name}`, text: c.music ? `Soundtrack for this stop. One of you, put it on the speaker:\n♫ ${c.music}` : 'Look at the TV.', links: play(c.musicQ), btns: next("Let's explore") };
       case 'photo':
         if (ph === 'reveal') return { ...V, title: 'Gorgeous!', text: 'Your photo is on the TV and in the travel album.', btns: next() };
         return { ...V, title: fill(st.title), text: fill(st.text) + '\nOnly one of you needs to send it.', photo: 1, btns: [{ label: 'Skip this photo', a: 'skip', ghost: 1 }], buzz: 1 };
       case 'note':
-        if (st.big) return { ...V, title: 'The final note', text: 'Read it together on the TV.', btns: next('…') };
-        return { ...V, title: 'A note from the traveller', text: r.w.includes(seat) ? 'You are the narrator: read the note on the TV out loud. Dramatic voice strongly encouraged.' : `Listen closely while ${nm(r.w[0])} reads it. There's a clue in there…`, btns: next('Got the clue') };
+        if (st.big) return { ...V, title: 'The final note', text: 'Read it together, out loud, on the TV. Take turns, one paragraph each.', btns: next('…') };
+        if (r.w.includes(seat)) return { ...V, title: "You're the narrator", text: 'Read this out loud. Dramatic voice strongly encouraged.\n\n' + fill(st.text) + (st.clue ? '\n\nClue: ' + fill(st.clue) : '') + '\n\n' + (st.sig || '— the traveller'), btns: next('Got the clue') };
+        return { ...V, title: 'A note from the traveller', text: `Listen closely while ${nm(r.w[0])} reads it. There's a clue in there…`, btns: next('Got the clue') };
       case 'album': return { ...V, title: 'Your travel album', text: 'Look at the TV.', btns: next('To the finale') };
       case 'stamp': return { ...V, title: 'Passport stamped!', text: `Postcard piece found: “${c.piece}”`, btns: next('Onwards') };
       case 'final': return { ...V, title: 'Welcome home', text: fill(TRIP.prize) };
@@ -505,11 +552,10 @@ function host() {
         }
         return { ...V, title: 'Travel trivia', q, opts: st.opts };
       }
-      case 'dare': return { ...V, title: fill(st.title), text: fill(st.text), btns: doneBtns() };
+      case 'dare': return { ...V, title: fill(st.title), text: fill(st.text), links: play(st.song), btns: doneBtns() };
       case 'secret': {
-        if (ph === 'reveal') return { ...V, title: 'Mission revealed on the TV', btns: next() };
-        if (r.w.includes(seat)) return { ...V, title: 'Top secret: for your eyes only', text: fill(st.text), btns: [{ label: 'Mission accomplished', a: 'done' }, { label: 'Chicken out (−1 & sip)', a: 'chicken', ghost: 1 }], buzz: 1 };
-        return { ...V, title: 'Psst…', text: `${nm(r.w[0])} just received a secret mission. Watch them closely…` };
+        if (r.w.includes(seat)) return { ...V, title: 'Top secret: for your eyes only', text: fill(st.text) + '\n\nAccept it and keep playing. It stays pinned at the top of your phone until you tap “Mission accomplished”. It gets revealed at the next passport stamp.', btns: [{ label: 'Accept the mission', a: 'accept' }, { label: 'Refuse (−1 & sip)', a: 'chicken', ghost: 1 }], buzz: 1 };
+        return { ...V, title: 'Psst…', text: `${nm(r.w[0])} just received a secret mission. From now on, watch them closely…` };
       }
       case 'spin': {
         if (ph === 'ask') return { ...V, title: fill(st.title), text: `The wheel decides what ${both() ? 'you both' : nm(r.w[0])} must do.`, btns: [{ label: 'Spin the wheel', a: 'spin' }] };
@@ -608,7 +654,7 @@ function host() {
     const sc = [1, 2].map(s => `<div class="score"><i class="${online(s) ? 'on' : ''}"></i><span>${esc(nm(s))}</span><b>${S.p[s].score}</b></div>`).join('');
     const fsOn = !!document.fullscreenElement;
     return `<div class="brand">Passport for Two</div><ol class="route">${route}</ol><div class="scores">${sc}</div>
-      <div class="tools"><button class="ghost" data-a="fs">${fsOn ? 'Exit full screen' : 'Full screen'}</button>${st.k === 'lobby' ? '' : '<button class="ghost" data-a="restart">Restart</button>'}</div>`;
+      ${S.mis && S.mis.st === 'active' ? '<span class="mchip">🤫 Mission active</span>' : ''}<div class="tools"><button class="ghost" data-a="fs">${fsOn ? 'Exit full screen' : 'Full screen'}</button>${st.k === 'lobby' ? '' : '<button class="ghost" data-a="restart">Restart</button>'}</div>`;
   }
   function status(st) {
     if (!ASK.includes(st.k) || S.phase !== 'ask') return '';
@@ -684,6 +730,13 @@ function host() {
   function polaroid(src, cap, rot, empty) {
     return `<figure class="polaroid ${empty ? 'empty' : ''}" style="--r:${rot}deg">${src ? `<img src="${src}" alt="Photo in ${esc(cap)}">` : '<div class="cam"></div>'}<figcaption>${esc(cap)} · tonight</figcaption></figure>`;
   }
+  function missionBox(ci) {
+    const m = S.mis;
+    if (!m || m.c !== ci) return '';
+    const A = nm(m.seat), B = nm(3 - m.seat);
+    const res = m.st === 'done' ? `Accomplished! Did ${B} notice?` : m.st === 'fail' ? `${A} chickened out.` : `${A}, did you pull it off? Answer on your phone.`;
+    return `<div class="clues mission"><p class="kicker">Mission declassified</p><p class="mtext">${esc(A)}'s secret mission was: “${esc(m.text)}”</p><p class="mres">${esc(res)}</p></div>`;
+  }
   function clues(upto) {
     const list = CITIES.slice(0, upto + 1).map(c => (c.steps.find(x => x.k === 'note' && x.clue) || {}).clue).filter(Boolean);
     return list.length ? `<div class="clues"><p class="kicker">Clues about the traveller</p><ol>${list.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : '';
@@ -724,7 +777,7 @@ function host() {
       case 'fly': return `<div class="fly">${flyMap(st)}</div>`;
       case 'stamp': {
         const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${esc(x.name)}</span><small>${i <= st.c ? 'Visited' : '—'}</small></div>`).join('');
-        return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}${clues(st.c)}</div></div>`;
+        return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}${missionBox(st.c) || clues(st.c)}</div></div>`;
       }
       case 'trivia': case 'guess': case 'likely': case 'text': {
         const r = resolve();
@@ -741,9 +794,8 @@ function host() {
         <div class="row">${timerHtml(st)}<button data-a="done">Done!</button><button class="ghost" data-a="chicken">Chicken out</button></div><p class="small">Chickening out costs 1 point and a sip of your drink.</p></div>`;
       case 'secret': {
         const A = resolve().w[0];
-        if (S.phase === 'reveal') return `<div class="card secret">${spice(st.spice)}<p class="kicker">Mission declassified</p><h2>${esc(nm(A))}'s secret mission was…</h2><p class="lede">${esc(fill(st.text))}</p><p class="small">Did ${esc(nm(3 - A))} notice? Be honest.</p></div>`;
-        return `<div class="card secret">${spice(st.spice)}<div class="envelope"></div><p class="kicker">Top secret</p><h1>A secret mission for ${esc(nm(A))}</h1><p class="lede">${esc(nm(A))}, check your phone. ${esc(nm(3 - A))}, keep your eyes open: something is about to happen…</p>
-          <div class="row"><button class="ghost" data-local="${A}">Show on TV for ${esc(nm(A))} only</button><button data-a="done">Mission accomplished</button></div></div>`;
+        return `<div class="card secret">${spice(st.spice)}<div class="envelope"></div><p class="kicker">Top secret</p><h1>A secret mission for ${esc(nm(A))}</h1><p class="lede">${esc(nm(A))}, check your phone and accept it. ${esc(nm(3 - A))}, keep your eyes open: something is going to happen before the next passport stamp…</p>
+          <div class="row"><button class="ghost" data-local="${A}">Show on TV for ${esc(nm(A))} only</button><button data-a="accept">Mission accepted</button></div></div>`;
       }
       case 'spin': {
         const res = S.phase === 'reveal' ? st.items[S.spin[S.i].idx] : null;
@@ -830,7 +882,7 @@ function host() {
     $('#rsYes').onclick = () => {
       closeOverlay();
       PH = {}; savePH();
-      Object.assign(S, { i: 0, phase: 'ask', ans: {}, res: {}, spin: {}, timerEnd: 0 });
+      Object.assign(S, { i: 0, phase: 'ask', ans: {}, res: {}, spin: {}, timerEnd: 0, mis: null });
       S.p[1].score = 0; S.p[2].score = 0;
       document.querySelectorAll('.slam,.floaty').forEach(x => x.remove());
       update();
