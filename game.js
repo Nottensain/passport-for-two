@@ -94,7 +94,7 @@ function renderPanel(v, el, send) {
   if (v.q) body += `<p class="ph-q">${esc(v.q)}</p>`;
   if (v.opts) body += `<div class="ph-opts">${v.opts.map((o, i) => `<button data-o="${i}">${esc(o)}</button>`).join('')}</div>`;
   if (v.input) body += `<form class="ph-form"><textarea maxlength="140" rows="3" placeholder="Type your answer…"></textarea><button>Send</button></form>`;
-  if (v.photo) body += `<label class="ph-photo"><input type="file" accept="image/*" hidden><span>Take or choose a photo</span></label><p class="ph-up" hidden>Sending to the TV…</p>`;
+  if (v.photo) body += `<div class="ph-photos"><label class="ph-photo"><input type="file" accept="image/*" capture="environment" hidden><span>📷 Take a photo</span></label><label class="ph-photo alt"><input type="file" accept="image/*" hidden><span>🖼️ Choose from gallery</span></label></div><p class="ph-hint">Camera acting up? Take the picture with your normal camera app, then tap “Choose from gallery”.</p><p class="ph-up" hidden>Sending to the TV…</p>`;
   if (v.timerLeft > 0) body += `<div class="ph-timer" aria-live="polite"></div>`;
   if (v.links) body += `<div class="ph-links">${v.links.map(l => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>`;
   if (v.btns) body += `<div class="ph-btns">${v.btns.map((b, i) => `<button data-b="${i}" class="${b.ghost ? 'ghost' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
@@ -116,13 +116,21 @@ function renderPanel(v, el, send) {
     };
     t(); el._t = setInterval(t, 250);
   }
-  const fi = el.querySelector('.ph-photo input');
-  if (fi) fi.onchange = async () => {
-    const file = fi.files[0]; if (!file) return;
-    el.querySelector('.ph-up').hidden = false;
-    try { send({ t: 'photo', id: v.id, data: await shrink(file) }); }
-    catch { el.querySelector('.ph-up').textContent = "That photo didn't work. Try another one."; }
-  };
+  el.querySelectorAll('.ph-photo input').forEach(fi => {
+    fi.onclick = () => { picking = Date.now(); };
+    fi.onchange = async () => {
+      picking = 0;
+      const file = fi.files[0], up = el.querySelector('.ph-up');
+      if (!file) return flushPending();
+      up.hidden = false; up.textContent = 'Sending to the TV…';
+      try {
+        const data = await shrink(file);
+        send({ t: 'photo', id: v.id, data });
+        setTimeout(() => { if (up.isConnected) up.textContent = 'Still sending… If it does not appear on the TV in a few seconds, choose the photo again, or tap “Skip this photo”.'; }, 15000);
+      } catch { up.textContent = "That photo didn't work. Try another one, or take a screenshot of it and send that."; }
+      flushPending();
+    };
+  });
   const f = el.querySelector('form');
   if (f) f.onsubmit = e => {
     e.preventDefault();
@@ -131,7 +139,11 @@ function renderPanel(v, el, send) {
   };
 }
 
-function shrink(file, max = 1100) {
+// while the camera or gallery is open, hold back screen redraws so the picker isn't destroyed
+let picking = 0, pendingView = null, pendingRender = null;
+function flushPending() { const f = pendingRender; pendingRender = null; if (f) setTimeout(f, 50); }
+addEventListener('focus', () => { if (picking) setTimeout(() => { if (picking && Date.now() - picking > 1500) { picking = 0; flushPending(); } }, 1500); });
+function shrink(file, max = 960) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), im = new Image();
     im.onload = () => {
@@ -140,7 +152,7 @@ function shrink(file, max = 1100) {
       c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      res(c.toDataURL('image/jpeg', .8));
+      res(c.toDataURL('image/jpeg', .72));
     };
     im.onerror = rej;
     im.src = url;
@@ -249,6 +261,7 @@ function phone() {
     // skip identical updates, so typing is never interrupted
     const key = JSON.stringify({ ...v, timerLeft: v.timerLeft ? 1 : 0 });
     if (key === lastKey && root.querySelector('.ph-top')) return;
+    if (picking && Date.now() - picking < 180000 && v.id === lastId) { pendingRender = () => onData(d); return; }
     lastKey = key;
     if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
     // keep whatever was being typed if the same question is redrawn
