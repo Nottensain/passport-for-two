@@ -28,6 +28,7 @@ function build() {
     city.steps.forEach(s => out.push({ ...s, c: ci }));
     out.push({ k: 'stamp', c: ci });
   });
+  out.push({ k: 'album', c: CITIES.length - 1 });
   out.push({ k: 'final', c: CITIES.length - 1 });
   return out;
 }
@@ -92,6 +93,7 @@ function renderPanel(v, el, send) {
   if (v.q) body += `<p class="ph-q">${esc(v.q)}</p>`;
   if (v.opts) body += `<div class="ph-opts">${v.opts.map((o, i) => `<button data-o="${i}">${esc(o)}</button>`).join('')}</div>`;
   if (v.input) body += `<form class="ph-form"><textarea maxlength="140" rows="3" placeholder="Type your answer…"></textarea><button>Send</button></form>`;
+  if (v.photo) body += `<label class="ph-photo"><input type="file" accept="image/*" hidden><span>Take or choose a photo</span></label><p class="ph-up" hidden>Sending to the TV…</p>`;
   if (v.btns) body += `<div class="ph-btns">${v.btns.map((b, i) => `<button data-b="${i}" class="${b.ghost ? 'ghost' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
   el.innerHTML = head + `<div class="ph-body">${body}</div>`;
   el.onclick = e => {
@@ -99,12 +101,35 @@ function renderPanel(v, el, send) {
     if (o) send({ t: 'ans', id: v.id, val: +o.dataset.o });
     if (b) send({ t: 'act', id: v.id, a: v.btns[+b.dataset.b].a });
   };
+  const fi = el.querySelector('.ph-photo input');
+  if (fi) fi.onchange = async () => {
+    const file = fi.files[0]; if (!file) return;
+    el.querySelector('.ph-up').hidden = false;
+    try { send({ t: 'photo', id: v.id, data: await shrink(file) }); }
+    catch { el.querySelector('.ph-up').textContent = "That photo didn't work. Try another one."; }
+  };
   const f = el.querySelector('form');
   if (f) f.onsubmit = e => {
     e.preventDefault();
     const val = f.querySelector('textarea').value.trim();
     if (val) send({ t: 'ans', id: v.id, val });
   };
+}
+
+function shrink(file, max = 1100) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', .8));
+    };
+    im.onerror = rej;
+    im.src = url;
+  });
 }
 
 // =====================================================================
@@ -166,6 +191,18 @@ function phone() {
     peer.on('disconnected', retry);
   }
   if (name) { root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>'; connect(); } else ask();
+  const bar2 = document.createElement('div');
+  bar2.id = 'react';
+  const EMO = ['❤️', '🔥', '😂', '😘', '🥂'];
+  bar2.innerHTML = EMO.map(e => `<button aria-label="Send ${e}">${e}</button>`).join('');
+  let lastR = 0;
+  bar2.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (Date.now() - lastR < 180) return; lastR = Date.now();
+    b.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], 250);
+    send({ t: 'react', e: b.textContent });
+  };
+  document.body.append(bar2);
   const rename = document.createElement('button');
   rename.id = 'rename'; rename.textContent = 'Change name';
   rename.onclick = () => { store.set('p4t-name', ''); location.reload(); };
@@ -179,6 +216,8 @@ function host() {
   document.body.className = 'tv';
   const mkRoom = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
   const fresh = () => ({ v: TRIP.version, room: (S && S.room) || mkRoom(), i: 0, phase: 'ask', p: { 1: { name: 'Player 1', score: 0, cid: null }, 2: { name: 'Player 2', score: 0, cid: null } }, ans: {}, res: {}, spin: {}, timerEnd: 0 });
+  let PH = store.get('p4t-photos') || {};
+  const savePH = () => { try { localStorage.setItem('p4t-photos', JSON.stringify(PH)); } catch { /* too big: keep in memory only */ } };
   let S = store.get('p4t-state');
   if (!S || S.v !== TRIP.version) S = fresh();
   let peer, net = 'Connecting to the airline…', tries = 0, toastT, flyT, spinT;
@@ -249,12 +288,13 @@ function host() {
 
   // ---- game logic ----
   function go(d) {
+    document.querySelectorAll('.slam').forEach(e => e.remove());
     S.i = Math.max(0, Math.min(STEPS.length - 1, S.i + d));
     S.phase = 'ask'; S.timerEnd = 0;
     delete S.ans[S.i]; delete S.res[S.i]; delete S.spin[S.i];
     resolve();
-    if (step().k === 'stamp') sfx.stamp();
-    if (step().k === 'final') sfx.end();
+    if (step().k === 'stamp') { sfx.stamp(); slam(); }
+    if (step().k === 'final') { sfx.end(); setTimeout(() => confetti(400), 300); }
     update();
   }
   function add(seats, pts) { seats.forEach(s => S.p[s].score += pts); }
@@ -271,7 +311,7 @@ function host() {
     if (st.k === 'guess') { const A = r.w[0]; if (a[1] !== undefined && a[1] === a[2]) { S.p[3 - A].score += st.pts || 3; good = true; } }
     if (st.k === 'likely') { if (a[1] !== undefined && a[1] === a[2]) { add([1, 2], 1); good = true; } }
     if (st.k === 'text') good = true;
-    good ? sfx.ding() : sfx.buzz();
+    good ? (sfx.ding(), st.k !== 'text' && confetti()) : sfx.buzz();
     closeOverlay();
   }
   function handle(seat, d) {
@@ -285,6 +325,12 @@ function host() {
       closeOverlay();
       update();
     } else if (d.t === 'act') act(d.a, seat);
+    else if (d.t === 'photo') {
+      if (st.k !== 'photo' || S.phase !== 'ask' || typeof d.data !== 'string' || !d.data.startsWith('data:image/')) return;
+      PH[st.c] = d.data; savePH();
+      add([1, 2], st.pts || 2);
+      S.phase = 'reveal'; sfx.ding(); confetti(160); closeOverlay(); update();
+    } else if (d.t === 'react') floatUp(String(d.e).slice(0, 4), seat);
   }
   function act(a) {
     const st = step(), r = resolve(), pts = st.pts || 2;
@@ -292,7 +338,10 @@ function host() {
     if (a === 'next') {
       if (ASK.includes(st.k) && S.phase === 'ask') return;
       if (['dare', 'spin', 'final'].includes(st.k)) return;
+      if (st.k === 'photo' && S.phase !== 'reveal') return;
       if (st.k === 'secret' && S.phase !== 'reveal') return;
+      go(1);
+    } else if (a === 'skip' && st.k === 'photo') {
       go(1);
     } else if (a === 'timer') {
       S.timerEnd = Date.now() + (st.secs || 60) * 1000; update();
@@ -306,13 +355,13 @@ function host() {
     } else if (a === 'done' || a === 'chicken') {
       const ok = a === 'done';
       if (st.k === 'secret' && S.phase === 'ask') {
-        add(r.w, ok ? pts : -1); S.phase = 'reveal'; ok ? sfx.ding() : sfx.buzz(); closeOverlay(); update(); return;
+        add(r.w, ok ? pts : -1); S.phase = 'reveal'; ok ? (sfx.ding(), confetti()) : sfx.buzz(); closeOverlay(); update(); return;
       }
       if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal')) {
         add(r.w, ok ? pts : -1);
         const who = r.w.length === 2 ? 'You both' : nm(r.w[0]);
         toast(ok ? `${who} +${pts}! Mission complete.` : `${who} chickened out: −1 point and take a sip!`);
-        ok ? sfx.ding() : sfx.buzz();
+        ok ? (sfx.ding(), confetti()) : sfx.buzz();
         go(1);
       }
     }
@@ -325,6 +374,7 @@ function host() {
     if (ASK.includes(st.k) && S.phase === 'ask') { reveal(); update(); return; }
     if (st.k === 'dare' || (st.k === 'spin' && S.phase === 'reveal') || (st.k === 'secret' && S.phase === 'ask')) return act('done');
     if (st.k === 'spin' && S.phase === 'ask') return act('spin');
+    if (st.k === 'photo' && S.phase === 'ask') return act('skip');
     if (st.k === 'spin') return;
     act('next');
   }
@@ -344,7 +394,11 @@ function host() {
       }
       case 'story': return { ...V, title: fill(st.title), text: 'Eyes on the TV.', btns: next() };
       case 'fly': return { ...V, title: 'In flight', text: `Next stop: ${c.name}, ${c.country}. Seatbelts on.` };
-      case 'arrive': return { ...V, title: `Welcome to ${c.name}`, text: 'Look at the TV.', btns: next("Let's explore") };
+      case 'arrive': return { ...V, title: `Welcome to ${c.name}`, text: c.music ? `Soundtrack for this stop. Put this on your speaker:\n♫ ${c.music}` : 'Look at the TV.', btns: next("Let's explore") };
+      case 'photo':
+        if (ph === 'reveal') return { ...V, title: 'Gorgeous!', text: 'Your photo is on the TV and in the travel album.', btns: next() };
+        return { ...V, title: fill(st.title), text: fill(st.text) + '\nOnly one of you needs to send it.', photo: 1, btns: [{ label: 'Skip this photo', a: 'skip', ghost: 1 }], buzz: 1 };
+      case 'album': return { ...V, title: 'Your travel album', text: 'Look at the TV.', btns: next('To the finale') };
       case 'stamp': return { ...V, title: 'Passport stamped!', text: `Postcard piece found: “${c.piece}”`, btns: next('Onwards') };
       case 'final': return { ...V, title: 'Welcome home', text: fill(TRIP.prize) };
       case 'trivia': case 'guess': case 'likely': case 'text': {
@@ -400,6 +454,64 @@ function host() {
     bgFlip ^= 1;
     layers[bgFlip].style.backgroundImage = u ? `url("${u}")` : 'none';
     layers[bgFlip].classList.add('on'); layers[bgFlip ^ 1].classList.remove('on');
+  }
+  let cycKey = null, cycT;
+  function bgCycle(list) {
+    const key = list.join('|');
+    if (key === cycKey) return;
+    cycKey = key; clearInterval(cycT);
+    let i = 0;
+    const show = async start => {
+      for (let n = 0; n < list.length; n++) {
+        const j = (start + n) % list.length;
+        if (await imgUrl(list[j])) { i = j; if (cycKey === key) setBg(list[j]); return; }
+      }
+      if (cycKey === key) setBg(list[0]);
+    };
+    show(0);
+    if (list.length > 1) cycT = setInterval(() => show(i + 1), 12000);
+  }
+
+  // ---- effects ----
+  const fx = document.createElement('canvas');
+  fx.id = 'fx'; document.body.append(fx);
+  let parts = [], fxOn = false;
+  function confetti(n = 120) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const W = fx.width = innerWidth, H = fx.height = innerHeight;
+    const cols = [...city(step()).col, '#ffffff', '#ffd1dc'];
+    for (let k = 0; k < n; k++) parts.push({ x: W * (.2 + Math.random() * .6), y: H * .55, vx: (Math.random() - .5) * 16, vy: -8 - Math.random() * 14, r: 5 + Math.random() * 7, a: Math.random() * 6, va: (Math.random() - .5) * .3, c: cols[k % cols.length], heart: k % 7 === 0 });
+    if (!fxOn) { fxOn = true; requestAnimationFrame(frame); }
+  }
+  function frame() {
+    const g = fx.getContext('2d');
+    g.clearRect(0, 0, fx.width, fx.height);
+    parts = parts.filter(p => p.y < fx.height + 40);
+    for (const p of parts) {
+      p.vy += .35; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c;
+      if (p.heart) { g.font = `${p.r * 3}px serif`; g.fillText('♥', 0, 0); } else g.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
+      g.restore();
+    }
+    if (parts.length) requestAnimationFrame(frame); else { fxOn = false; g.clearRect(0, 0, fx.width, fx.height); }
+  }
+  function floatUp(e, seat) {
+    const el = document.createElement('div');
+    el.className = 'floaty';
+    el.style.left = (seat === 1 ? 4 + Math.random() * 40 : 56 + Math.random() * 40) + 'vw';
+    el.innerHTML = `<span>${esc(e)}</span><small>${esc(nm(seat))}</small>`;
+    document.body.append(el);
+    setTimeout(() => el.remove(), 3600);
+  }
+  function slam() {
+    const c = city(step());
+    const el = document.createElement('div');
+    el.className = 'slam';
+    el.style.setProperty('--sc', c.col[2]);
+    el.innerHTML = `<div><b>${esc(c.name)}</b><small>Approved · ${new Date().toLocaleDateString()}</small></div>`;
+    document.body.append(el);
+    document.body.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-6px,4px)' }, { transform: 'translate(5px,-3px)' }, { transform: 'translate(0,0)' }], { duration: 260, delay: 380 });
+    setTimeout(() => el.remove(), 1900);
   }
   const spice = n => n ? `<span class="spice" title="Spice ${n}/5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'hot' : ''}"></i>`).join('')}<b>Spice ${n}/5</b></span>` : '';
   const whoLabel = () => both() ? 'Both of you' : nm(resolve().w[0]);
@@ -476,9 +588,12 @@ function host() {
     const d = arc(from, to);
     return `<div class="pass"><div><small>From</small><b>${esc(from.name)}</b></div><div class="plane-ico">✈</div><div><small>To</small><b>${esc(to.name)}</b></div>
       <div><small>Distance</small><b>${km(from.ll, to.ll).toLocaleString()} km</b></div><div><small>Seats</small><b>${esc(nm(1))} &amp; ${esc(nm(2))}</b></div><div><small>Class</small><b>Couch, first</b></div></div>
-      <svg class="map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet"><g class="grid">${grid}</g>${past}
-      <path id="cur" class="leg cur" pathLength="1" d="${d}"/>${pts}
+      <svg class="map" viewBox="0 15 1000 410" preserveAspectRatio="xMidYMid meet"><g class="grid">${grid}</g>${window.WORLD_PATH ? `<path class="land" d="${window.WORLD_PATH}"/>` : ''}${past}
+      <path class="leg glow" d="${d}"/><path id="cur" class="leg cur" pathLength="1" d="${d}"/>${pts}
       <g class="plane" id="plane"><path d="M18 0 L-10 -3 L-15 -10 L-18 -10 L-15 -2 L-15 2 L-18 10 L-15 10 L-10 3 Z M4 -2 L-5 -19 L-10 -19 L-5 -2 Z M4 2 L-5 19 L-10 19 L-5 2 Z"/></g></svg>`;
+  }
+  function polaroid(src, cap, rot, empty) {
+    return `<figure class="polaroid ${empty ? 'empty' : ''}" style="--r:${rot}deg">${src ? `<img src="${src}" alt="Photo in ${esc(cap)}">` : '<div class="cam"></div>'}<figcaption>${esc(cap)} · tonight</figcaption></figure>`;
   }
   function postcard(n, all) {
     return `<div class="postcard"><div class="pc-text">${CITIES.map((c, i) => i < n ? `<span class="piece">${esc(c.piece)}</span>` : `<span class="piece missing"></span>`).join(' ')}</div>${all ? `<p class="sig">${esc(fill(TRIP.signoff))}</p>` : ''}</div>`;
@@ -496,7 +611,18 @@ function host() {
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan with <b>both</b> phones</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Airline online' : esc(net)}</span></div></div>`;
       }
       case 'story': return `<div class="card"><p class="kicker">${esc(st.kicker || c.name)}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p></div>`;
-      case 'arrive': return `<div class="card arrive"><p class="kicker">Now landing · ${esc(c.country)}</p><h1 class="city">${esc(c.name)}</h1><p class="lede">${esc(fill(c.intro))}</p><p class="fact"><b>Did you know?</b> ${esc(c.fact)}</p></div>`;
+      case 'arrive': return `<div class="card arrive"><p class="kicker">Now landing · ${esc(c.country)}</p><h1 class="city">${esc(c.name)}</h1><p class="lede">${esc(fill(c.intro))}</p><p class="fact"><b>Did you know?</b> ${esc(c.fact)}</p>${c.music ? `<p class="music"><b>♫ Soundtrack</b> Put on: ${esc(c.music)}</p>` : ''}</div>`;
+      case 'photo': {
+        const pic = S.phase === 'reveal' && PH[st.c];
+        return `<div class="photostep"><div class="card"><p class="kicker">Photo moment · ${st.pts || 2} points each</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p>
+          ${pic ? '<p class="result">Straight into the album!</p>' : `<p class="small">Take it on one of your phones. It goes straight to this screen and isn't stored online.</p><div class="row"><button class="ghost" data-a="skip">Skip</button></div>`}</div>
+          ${polaroid(pic, c.name, -4, !pic)}</div>`;
+      }
+      case 'album': {
+        const pics = CITIES.map((x, i) => PH[i] ? polaroid(PH[i], x.name, (i * 47 % 16) - 8) : '').filter(Boolean);
+        return `<div class="album"><p class="kicker">Tonight's travel album</p><h1>${pics.length ? 'Look at you two.' : 'No photos this time…'}</h1>
+          ${pics.length ? `<div class="pics">${pics.join('')}</div>` : '<p class="lede">Then you\'ll just have to remember every second of it.</p>'}</div>`;
+      }
       case 'fly': return `<div class="fly">${flyMap(st)}</div>`;
       case 'stamp': {
         const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${esc(x.name)}</span><small>${i <= st.c ? 'Visited' : '—'}</small></div>`).join('');
@@ -541,7 +667,7 @@ function host() {
   function renderTV() {
     const st = step(), c = city(st);
     theme(document.body, c);
-    setBg(st.img || c.img);
+    bgCycle(st.img ? [st.img] : [c.img, ...(c.gallery || [])]);
     $('#hud').innerHTML = hud(st);
     const sg = $('#stage');
     sg.className = `k-${st.k} ph-${S.phase}`;
@@ -581,7 +707,7 @@ function host() {
     if (l) return openOverlay(+l.dataset.local);
     if (!a) return;
     const k = a.dataset.a;
-    if (k === 'reset') { const room = S.room; S = fresh(); S.room = room; for (const c of conns.keys()) c.close(); conns.clear(); update(); return; }
+    if (k === 'reset') { PH = {}; savePH(); const room = S.room; S = fresh(); S.room = room; for (const c of conns.keys()) c.close(); conns.clear(); update(); return; }
     if (k === 'fs') return fs();
     act(k);
   });

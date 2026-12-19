@@ -164,3 +164,41 @@ body.phone #stage{padding:0;display:block;min-height:100vh}
 
 @media (max-aspect-ratio:1/1){body.tv{overflow:auto}.lobby,.passport,.final,.spinwrap{grid-template-columns:1fr}.card,.qcard{max-width:100%}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- v2: map, photos, reactions, effects ---------- */
+.map .land{fill:rgba(255,255,255,.14);stroke:none}
+.map .leg.glow{stroke:var(--c2);stroke-width:14;opacity:.18;stroke-dasharray:none;filter:blur(6px)}
+.music{margin-top:.8em;font-size:.95em;opacity:.95}.music b{color:var(--c2);margin-right:.4em}
+.photostep .polaroid{width:min(100%,26em,52vh)}
+.photostep{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4vw;align-items:center;width:100%}
+.polaroid{margin:0;background:#fdfaf3;padding:.8em .8em 0;border-radius:.2em;box-shadow:0 1.2em 3em rgba(0,0,0,.5);transform:rotate(var(--r));animation:drop .8s cubic-bezier(.3,1.4,.5,1) both;justify-self:center;width:min(100%,26em)}
+.polaroid img,.polaroid .cam{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#2a2a2a}
+.polaroid .cam{display:grid;place-items:center;background:repeating-linear-gradient(45deg,#2b2b2b 0 14px,#333 14px 28px)}
+.polaroid .cam::after{content:'';width:4em;height:3em;border-radius:.5em;border:.35em solid rgba(255,255,255,.6);box-shadow:inset 0 0 0 .8em transparent;background:radial-gradient(circle,rgba(255,255,255,.6) 0 .7em,transparent .75em)}
+.polaroid.empty{animation:drop .8s both,breathe 2.4s 1s ease-in-out infinite}
+.polaroid figcaption{font-family:var(--disp);color:#2a2018;text-align:center;padding:.5em 0 .7em;font-size:1.15em}
+@keyframes drop{from{opacity:0;transform:translateY(-40px) rotate(calc(var(--r) - 12deg)) scale(1.15)}}
+@keyframes breathe{50%{transform:rotate(var(--r)) scale(1.025)}}
+.album{width:100%}.album h1{font-size:3.2em}
+.album .pics{display:flex;flex-wrap:wrap;gap:1.4em;justify-content:center;margin-top:1em}
+.album .polaroid{width:min(15vw,26vh);padding:.5em .5em 0}
+.album .polaroid figcaption{font-size:.85em}
+.album .polaroid:nth-child(2){animation-delay:.3s}.album .polaroid:nth-child(3){animation-delay:.6s}.album .polaroid:nth-child(4){animation-delay:.9s}.album .polaroid:nth-child(5){animation-delay:1.2s}.album .polaroid:nth-child(6){animation-delay:1.5s}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:20;width:100vw;height:100vh}
+.floaty{position:fixed;bottom:-2em;z-index:21;pointer-events:none;display:grid;justify-items:center;animation:floaty 3.5s ease-out forwards}
+.floaty span{font-size:clamp(40px,4.5vw,90px);line-height:1}
+.floaty small{font-size:clamp(11px,.9vw,18px);background:rgba(0,0,0,.45);padding:.1em .6em;border-radius:999px}
+@keyframes floaty{0%{transform:translateY(0) scale(.6);opacity:0}10%{opacity:1}60%{transform:translateY(-55vh) translateX(2vw) scale(1.05)}100%{transform:translateY(-85vh) translateX(-2vw) scale(.9);opacity:0}}
+.slam{position:fixed;inset:0;display:grid;place-items:center;z-index:19;pointer-events:none}
+.slam div{width:min(42vh,30vw);aspect-ratio:1;border-radius:50%;border:1.1em double var(--sc);color:var(--sc);display:grid;place-content:center;text-align:center;background:rgba(255,255,255,.92);transform:rotate(-14deg);animation:slam 1.9s cubic-bezier(.2,1.6,.4,1) both;box-shadow:0 1em 4em rgba(0,0,0,.5)}
+.slam b{font-family:var(--disp);font-weight:400;font-size:clamp(28px,3.4vw,70px);line-height:1}
+.slam small{font-weight:700;font-size:clamp(12px,1vw,22px);margin-top:.4em}
+@keyframes slam{0%{transform:rotate(-14deg) scale(3.2);opacity:0}25%{transform:rotate(-14deg) scale(1);opacity:1}75%{transform:rotate(-14deg) scale(1);opacity:1}100%{transform:rotate(-14deg) scale(.4) translate(-60vw,10vh);opacity:0}}
+/* phone */
+.ph-photo{display:grid;place-items:center;min-height:150px;margin-top:14px;border-radius:16px;border:3px dashed var(--c2);background:rgba(0,0,0,.25);font-weight:700;font-size:19px;cursor:pointer;text-align:center;padding:16px}
+.ph-photo span::before{content:'📸';display:block;font-size:44px;margin-bottom:6px}
+.ph-up{color:var(--c2);font-weight:700}
+body.phone .ph-body{padding-bottom:150px}
+#react{position:fixed;left:0;right:0;bottom:44px;display:flex;justify-content:center;gap:10px;padding:8px}
+#react button{width:54px;height:54px;padding:0;font-size:28px;background:rgba(0,0,0,.4);box-shadow:inset 0 0 0 2px rgba(255,255,255,.2)}
+@media (max-aspect-ratio:1/1){.photostep{grid-template-columns:1fr}}
