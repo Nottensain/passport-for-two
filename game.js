@@ -234,7 +234,7 @@ function host() {
     if (S.res[S.i]) return S.res[S.i];
     const st = step();
     const lead = S.p[1].score === S.p[2].score ? 1 + (Math.random() * 2 | 0) : S.p[1].score > S.p[2].score ? 1 : 2;
-    const w = st.who || (st.k === 'guess' || st.k === 'secret' ? 'rand' : 'both');
+    const w = st.who || (['guess', 'secret', 'note'].includes(st.k) ? 'rand' : 'both');
     const seats = w === 'p1' ? [1] : w === 'p2' ? [2] : w === 'lead' ? [lead] : w === 'trail' ? [3 - lead] : w === 'rand' ? [1 + (Math.random() * 2 | 0)] : [1, 2];
     return (S.res[S.i] = { w: seats });
   }
@@ -398,6 +398,9 @@ function host() {
       case 'photo':
         if (ph === 'reveal') return { ...V, title: 'Gorgeous!', text: 'Your photo is on the TV and in the travel album.', btns: next() };
         return { ...V, title: fill(st.title), text: fill(st.text) + '\nOnly one of you needs to send it.', photo: 1, btns: [{ label: 'Skip this photo', a: 'skip', ghost: 1 }], buzz: 1 };
+      case 'note':
+        if (st.big) return { ...V, title: 'The final note', text: 'Read it together on the TV.', btns: next('…') };
+        return { ...V, title: 'A note from the traveller', text: r.w.includes(seat) ? 'You are the narrator: read the note on the TV out loud. Dramatic voice strongly encouraged.' : `Listen closely while ${nm(r.w[0])} reads it. There's a clue in there…`, btns: next('Got the clue') };
       case 'album': return { ...V, title: 'Your travel album', text: 'Look at the TV.', btns: next('To the finale') };
       case 'stamp': return { ...V, title: 'Passport stamped!', text: `Postcard piece found: “${c.piece}”`, btns: next('Onwards') };
       case 'final': return { ...V, title: 'Welcome home', text: fill(TRIP.prize) };
@@ -595,6 +598,10 @@ function host() {
   function polaroid(src, cap, rot, empty) {
     return `<figure class="polaroid ${empty ? 'empty' : ''}" style="--r:${rot}deg">${src ? `<img src="${src}" alt="Photo in ${esc(cap)}">` : '<div class="cam"></div>'}<figcaption>${esc(cap)} · tonight</figcaption></figure>`;
   }
+  function clues(upto) {
+    const list = CITIES.slice(0, upto + 1).map(c => (c.steps.find(x => x.k === 'note' && x.clue) || {}).clue).filter(Boolean);
+    return list.length ? `<div class="clues"><p class="kicker">Clues about the traveller</p><ol>${list.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : '';
+  }
   function postcard(n, all) {
     return `<div class="postcard"><div class="pc-text">${CITIES.map((c, i) => i < n ? `<span class="piece">${esc(c.piece)}</span>` : `<span class="piece missing"></span>`).join(' ')}</div>${all ? `<p class="sig">${esc(fill(TRIP.signoff))}</p>` : ''}</div>`;
   }
@@ -618,6 +625,11 @@ function host() {
           ${pic ? '<p class="result">Straight into the album!</p>' : `<p class="small">Take it on one of your phones. It goes straight to this screen and isn't stored online.</p><div class="row"><button class="ghost" data-a="skip">Skip</button></div>`}</div>
           ${polaroid(pic, c.name, -4, !pic)}</div>`;
       }
+      case 'note': {
+        const who = st.big ? 'Read it together' : `${nm(resolve().w[0])} reads it aloud`;
+        return `<div class="note ${st.big ? 'big' : ''}"><div class="note-head"><p class="kicker">${esc(st.kicker)} · ${esc(who)}</p><h1>${esc(fill(st.title || 'A note from the traveller'))}</h1>${st.big ? '' : `<p class="lede">Read it slowly. Somewhere in there is clue ${st.c + 1} of ${CITIES.length}.</p>`}</div>
+          <div class="paper"><p class="hand">${esc(fill(st.text))}</p>${st.clue ? `<p class="clue"><b>Clue ${st.c + 1}</b>${esc(fill(st.clue))}</p>` : ''}<p class="nsig">${esc(st.sig || '— the traveller')}</p></div></div>`;
+      }
       case 'album': {
         const pics = CITIES.map((x, i) => PH[i] ? polaroid(PH[i], x.name, (i * 47 % 16) - 8) : '').filter(Boolean);
         return `<div class="album"><p class="kicker">Tonight's travel album</p><h1>${pics.length ? 'Look at you two.' : 'No photos this time…'}</h1>
@@ -626,7 +638,7 @@ function host() {
       case 'fly': return `<div class="fly">${flyMap(st)}</div>`;
       case 'stamp': {
         const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${esc(x.name)}</span><small>${i <= st.c ? 'Visited' : '—'}</small></div>`).join('');
-        return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}</div></div>`;
+        return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}${clues(st.c)}</div></div>`;
       }
       case 'trivia': case 'guess': case 'likely': case 'text': {
         const r = resolve();

@@ -202,3 +202,21 @@ body.phone .ph-body{padding-bottom:150px}
 #react{position:fixed;left:0;right:0;bottom:44px;display:flex;justify-content:center;gap:10px;padding:8px}
 #react button{width:54px;height:54px;padding:0;font-size:28px;background:rgba(0,0,0,.4);box-shadow:inset 0 0 0 2px rgba(255,255,255,.2)}
 @media (max-aspect-ratio:1/1){.photostep{grid-template-columns:1fr}}
+
+/* ---------- v3: traveller's notes ---------- */
+.note{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:4vw;align-items:center;width:100%}
+.note.big{grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr)}
+.note h1{font-size:3.6em}.note.big h1{font-size:5em}
+.paper{position:relative;background:#fbf6ea;color:#2b2118;padding:1.6em 2em 1.3em;border-radius:.3em;transform:rotate(1.2deg);box-shadow:0 1.4em 3em rgba(0,0,0,.5);animation:unfold .9s cubic-bezier(.2,1.2,.4,1) both;background-image:linear-gradient(90deg,transparent 2.4em,rgba(215,38,61,.25) 2.4em 2.5em,transparent 2.5em),repeating-linear-gradient(transparent 0 1.95em,rgba(30,60,120,.12) 1.95em 2em)}
+.paper::before{content:'';position:absolute;top:-.8em;left:50%;width:6em;height:1.6em;transform:translateX(-50%) rotate(-3deg);background:color-mix(in srgb,var(--c2) 70%,transparent);opacity:.85}
+@keyframes unfold{from{opacity:0;transform:rotate(8deg) translateY(30px) scale(.9)}}
+.hand{font-family:'Caveat',cursive;font-size:2.05em;line-height:1.15;margin:0;white-space:pre-line}
+.note.big .hand{font-size:1.65em;line-height:1.12}
+.note.big .paper{padding:1.2em 1.8em 1em}
+.clue{margin:1em 0 0;padding:.6em .9em;background:color-mix(in srgb,var(--c3) 16%,#fff);border-radius:.4em;font-weight:500;font-size:.95em}
+.clue b{color:var(--c3);margin-right:.5em}
+.nsig{font-family:'Caveat',cursive;font-size:1.7em;text-align:right;margin:.4em 0 0;color:var(--c3)}
+.clues{margin-top:1.6em;background:rgba(0,0,0,.28);border-radius:.8em;padding:.9em 1.2em}
+.clues .kicker{margin-bottom:.3em}
+.clues ol{margin:0;padding-left:1.3em;font-size:.9em}.clues li{margin:.15em 0}
+@media (max-aspect-ratio:1/1){.note,.note.big{grid-template-columns:1fr}}
