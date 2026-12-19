@@ -598,7 +598,6 @@ function host() {
     el.style.setProperty('--sc', c.col[2]);
     el.innerHTML = `<div><b>${esc(c.name)}</b><small>Approved · ${new Date().toLocaleDateString()}</small></div>`;
     document.body.append(el);
-    document.body.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-6px,4px)' }, { transform: 'translate(5px,-3px)' }, { transform: 'translate(0,0)' }], { duration: 260, delay: 380 });
     setTimeout(() => el.remove(), 1900);
   }
   const spice = n => n ? `<span class="spice" title="Spice ${n}/5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'hot' : ''}"></i>`).join('')}<b>Spice ${n}/5</b></span>` : '';
@@ -760,15 +759,20 @@ function host() {
     return '';
   }
 
-  let tick;
+  let tick, lastKey = null, lastHtml = null;
   function renderTV() {
     const st = step(), c = city(st);
     theme(document.body, c);
     bgCycle(st.img ? [st.img] : [c.img, ...(c.gallery || [])]);
     $('#hud').innerHTML = hud(st);
     const sg = $('#stage');
-    sg.className = `k-${st.k} ph-${S.phase}`;
-    sg.innerHTML = stage(st) + (st.k === 'lobby' || st.k === 'final' ? '' : `<button id="nextBtn" class="ghost" title="Next (→)">Next ›</button>`);
+    const html = stage(st) + (st.k === 'lobby' || st.k === 'final' ? '' : `<button id="nextBtn" class="ghost" title="Next (→)">Next ›</button>`);
+    const key = S.i + '|' + S.phase;
+    if (key === lastKey && html === lastHtml) return;
+    // same screen, just new info (e.g. someone locked in): update without replaying any animation
+    sg.className = `k-${st.k} ph-${S.phase}` + (key === lastKey ? ' still' : '');
+    lastKey = key; lastHtml = html;
+    sg.innerHTML = html;
     if (st.k === 'spin' && S.phase === 'spinning') requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('#wh'); if (w) { w.classList.add('go'); w.style.transform = `rotate(${w.dataset.rot}deg)`; } }));
     clearTimeout(flyT);
     if (st.k === 'fly') {

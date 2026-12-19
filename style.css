@@ -220,3 +220,9 @@ body.phone .ph-body{padding-bottom:150px}
 .clues .kicker{margin-bottom:.3em}
 .clues ol{margin:0;padding-left:1.3em;font-size:.9em}.clues li{margin:.15em 0}
 @media (max-aspect-ratio:1/1){.note,.note.big{grid-template-columns:1fr}}
+
+/* no replaying animations when the same screen refreshes; no looping motion on text */
+#stage.still *, #stage.still *::before, #stage.still *::after { animation: none !important; }
+.envelope { animation: none; }
+.polaroid.empty { animation: drop .8s both; }
+.timer.low { animation: none; }
