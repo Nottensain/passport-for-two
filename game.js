@@ -650,7 +650,10 @@ function host() {
   const whoLabel = () => both() ? 'Both of you' : nm(resolve().w[0]);
 
   function hud(st) {
-    const route = CITIES.map((c, i) => `<li class="${i < st.c || (i === st.c && st.k === 'stamp') || st.k === 'final' ? 'done' : i === st.c && st.k !== 'lobby' ? 'here' : ''}">${esc(c.name)}</li>`).join('');
+    const known = i => ['final', 'album'].includes(st.k) || i < st.c || (i === st.c && !['lobby', 'story'].includes(st.k));
+    const route = CITIES.map((c, i) => known(i)
+      ? `<li class="${i < st.c || (i === st.c && st.k === 'stamp') || ['final', 'album'].includes(st.k) ? 'done' : 'here'}">${esc(c.name)}</li>`
+      : `<li class="mystery" title="Destination unknown">?</li>`).join('');
     const sc = [1, 2].map(s => `<div class="score"><i class="${online(s) ? 'on' : ''}"></i><span>${esc(nm(s))}</span><b>${S.p[s].score}</b></div>`).join('');
     const fsOn = !!document.fullscreenElement;
     return `<div class="brand">Passport for Two</div><ol class="route">${route}</ol><div class="scores">${sc}</div>
@@ -719,7 +722,7 @@ function host() {
     for (let x = 0; x <= 1000; x += 1000 / 24) grid += `<line x1="${x}" y1="0" x2="${x}" y2="500"/>`;
     for (let y = 0; y <= 500; y += 500 / 12) grid += `<line x1="0" y1="${y}" x2="1000" y2="${y}"/>`;
     const past = CITIES.slice(1, st.c).map((c, i) => `<path class="leg" d="${arc(CITIES[i], c)}"/>`).join('');
-    const pts = CITIES.map((c, i) => { const [x, y] = proj(c.ll); return `<g class="${i < st.c ? 'been' : i === st.c ? 'to' : ''}"><circle cx="${x}" cy="${y}" r="${i === st.c ? 9 : 6}"/><text x="${x}" y="${y - 16}" text-anchor="middle">${esc(c.name)}</text></g>`; }).join('');
+    const pts = CITIES.map((c, i) => { if (i > st.c) return ''; const [x, y] = proj(c.ll); return `<g class="${i < st.c ? 'been' : i === st.c ? 'to' : ''}"><circle cx="${x}" cy="${y}" r="${i === st.c ? 9 : 6}"/><text x="${x}" y="${y - 16}" text-anchor="middle">${esc(c.name)}</text></g>`; }).join('');
     const d = arc(from, to);
     return `<div class="pass"><div><small>From</small><b>${esc(from.name)}</b></div><div class="plane-ico">✈</div><div><small>To</small><b>${esc(to.name)}</b></div>
       <div><small>Distance</small><b>${km(from.ll, to.ll).toLocaleString()} km</b></div><div><small>Seats</small><b>${esc(nm(1))} &amp; ${esc(nm(2))}</b></div><div><small>Class</small><b>Couch, first</b></div></div>
@@ -756,7 +759,7 @@ function host() {
           <p class="small">On the TV: → or Space moves on, ← goes back, F toggles full screen. No phones? Use “answer on TV”.</p></div>
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan with <b>both</b> phones</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Airline online' : esc(net)}${R && R.up ? ' · backup route ready' : ''}</span></div></div>`;
       }
-      case 'story': return `<div class="card"><p class="kicker">${esc(st.kicker || c.name)}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p></div>`;
+      case 'story': return `<div class="card"><p class="kicker">${esc(st.kicker || 'Before take-off')}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p></div>`;
       case 'arrive': return `<div class="card arrive"><p class="kicker">Now landing · ${esc(c.country)}</p><h1 class="city">${esc(c.name)}</h1><p class="lede">${esc(fill(c.intro))}</p><p class="fact"><b>Did you know?</b> ${esc(c.fact)}</p>${c.music ? `<p class="music"><b>♫ Soundtrack</b> Put on: ${esc(c.music)}</p>` : ''}</div>`;
       case 'photo': {
         const pic = S.phase === 'reveal' && PH[st.c];
@@ -776,7 +779,7 @@ function host() {
       }
       case 'fly': return `<div class="fly">${flyMap(st)}</div>`;
       case 'stamp': {
-        const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${esc(x.name)}</span><small>${i <= st.c ? 'Visited' : '—'}</small></div>`).join('');
+        const stamps = CITIES.map((x, i) => `<div class="stamp ${i <= st.c ? 'got' : ''} ${i === st.c ? 'new' : ''}" style="--r:${(i * 37 % 24) - 12}deg;--sc:${x.col[2]}"><span>${i <= st.c ? esc(x.name) : '?'}</span><small>${i <= st.c ? 'Visited' : 'Unknown'}</small></div>`).join('');
         return `<div class="passport"><div><p class="kicker">Passport stamped</p><h1>${esc(c.name)}: cleared!</h1><div class="stamps">${stamps}</div></div><div><p class="kicker">You found a piece of the mysterious postcard</p>${postcard(st.c + 1, false)}${missionBox(st.c) || clues(st.c)}</div></div>`;
       }
       case 'trivia': case 'guess': case 'likely': case 'text': {
@@ -817,7 +820,7 @@ function host() {
   function renderTV() {
     const st = step(), c = city(st);
     theme(document.body, c);
-    bgCycle(st.img ? [st.img] : [c.img, ...(c.gallery || [])]);
+    bgCycle(st.img ? [st.img] : ['lobby', 'story'].includes(st.k) ? ['Milky Way', 'Aurora'] : [c.img, ...(c.gallery || [])]);
     $('#hud').innerHTML = hud(st);
     const sg = $('#stage');
     const html = stage(st) + (st.k === 'lobby' || st.k === 'final' ? '' : `<button id="nextBtn" class="ghost" title="Next (→)">Next ›</button>`);

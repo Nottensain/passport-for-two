@@ -248,3 +248,4 @@ body.phone .ph-body{padding-bottom:150px}
 .clues.mission .mres{font-weight:700;color:#ffd36e;margin:.2em 0 0}
 .mchip{margin-right:14px;font-size:.8em;padding:6px 12px;border-radius:20px;background:rgba(255,111,168,.2);border:1px solid #ff6fa8;white-space:nowrap}
 @media (max-width:1500px){.mchip{display:none}}
+.route li.mystery{min-width:2.2em;text-align:center;font-weight:700;letter-spacing:.05em;border:1px dashed rgba(255,255,255,.3);background:transparent}
