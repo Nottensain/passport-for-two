@@ -20,20 +20,58 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // ---------- content ----------
 const DATA = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(window.R26_DATA), c => c.charCodeAt(0))));
 const ROUNDS = DATA.rounds.filter(r => r.steps);
-function build() {
-  const out = [{ k: 'lobby', r: -1 }];
+let STEPS = [];
+// turn this game's draw (which questions, in which order, options shuffled) into the list of screens
+function build(plan) {
+  const out = [{ k: 'lobby', r: -1 }, { k: 'open', r: -1 }];
   let ri = -1;
   DATA.rounds.forEach(r => {
     if (!r.steps) { out.push({ k: 'stand', r: ri }); return; }
     ri = ROUNDS.indexOf(r);
     out.push({ k: 'intro', r: ri });
     if (r.duo) out.push({ k: 'duos', r: ri });
-    r.steps.forEach((s, j) => out.push({ ...s, r: ri, j }));
+    const list = r.pick
+      ? (plan[r.id] || []).map(x => {
+        const s0 = r.steps[x.i], o = { ...s0, id: r.id + ':' + x.i };
+        if (x.p && s0.opts) { o.opts = x.p.map(j => s0.opts[j]); if (s0.a !== undefined) o.a = x.p.indexOf(s0.a); }
+        return o;
+      })
+      : r.steps.map(s0 => ({ ...s0 }));
+    if (r.items) list.forEach((s0, j) => { s0.items = ((plan[r.id + ':items'] || [])[j] || r.items.slice(j * r.per, (j + 1) * r.per).map((_, k) => j * r.per + k)).map(k => r.items[k]); s0.itemIds = ((plan[r.id + ':items'] || [])[j] || []).map(k => r.id + ':it:' + k); });
+    list.forEach((s0, j) => out.push({ ...s0, r: ri, j, n: list.length }));
   });
   out.push({ k: 'final', r: ROUNDS.length - 1 });
   return out;
 }
-const STEPS = build();
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// pick each round's questions, preferring ones this TV has played least, never two about the same story
+function drawPlan() {
+  const seen = store.get('seen') || {};
+  const plan = {}, groups = new Set();
+  const least = (ids) => shuffle(ids).sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0));
+  for (const r of ROUNDS) {
+    if (r.pick) {
+      const chosen = [];
+      for (const x of least(r.steps.map((st, i) => ({ i, id: r.id + ':' + i, g: st.g })))) {
+        if (chosen.length >= r.pick) break;
+        if (x.g && groups.has(x.g)) continue;
+        chosen.push(x.i); if (x.g) groups.add(x.g);
+      }
+      plan[r.id] = shuffle(chosen).map(i => ({ i, p: r.steps[i].opts && r.steps[i].k !== 'tf' ? shuffle(r.steps[i].opts.map((_, j) => j)) : null }));
+    }
+    if (r.items) {
+      const ids = least(r.items.map((_, i) => ({ i, id: r.id + ':it:' + i }))).slice(0, r.per * r.steps.length).map(x => x.i);
+      plan[r.id + ':items'] = r.steps.map((_, j) => ids.slice(j * r.per, (j + 1) * r.per));
+    }
+  }
+  return plan;
+}
+function markSeen(ids) {
+  if (!ids || !ids.length) return;
+  const seen = store.get('seen') || {};
+  ids.forEach(id => { seen[id] = (seen[id] || 0) + 1; });
+  store.set('seen', seen);
+}
 const TIMED = { mc: 20, tf: 12, num: 30, who: 25, sync: 20, hal: 60, wager: 25 };
 const ANSWER = Object.keys(TIMED);
 
@@ -319,6 +357,8 @@ function host() {
   const blank = () => ({ i: 0, phase: 'ask', p: {}, order: [], ans: {}, res: {}, snap: {}, conf: {}, last: {}, stats: {}, cap: null, qStart: 0, qEnd: 0, used: [] });
   const fresh = () => ({ v: DATA.version, room: (S && S.room) || mkRoom(), key: (S && S.key) || mkKey(), ...blank() });
   if (!S || S.v !== DATA.version) S = fresh();
+  const newPlan = () => { S.plan = drawPlan(); STEPS = build(S.plan); };
+  if (!S.plan) newPlan(); else STEPS = build(S.plan);
   let peer, net = 'Connecting…', tries = 0, toastT, armT, revealT;
   const conns = new Map();
   let R = null, upT = 0;
@@ -396,6 +436,7 @@ function host() {
     S.phase = 'ask'; S.qStart = 0; S.qEnd = 0; S.last = {};
     delete S.ans[S.i]; delete S.res[S.i];
     S.snap[S.i] = Object.fromEntries(seats().map(s => [s, S.p[s].score]));
+    markSeen(st.id ? [st.id] : st.itemIds);
     if (st.k === 'who') pickConfession();
     if (st.k === 'duos') makeDuos();
     if (st.k === 'act') { S.phase = 'ready'; setupAct(); }
@@ -415,9 +456,14 @@ function host() {
     } else S.i = Math.min(STEPS.length - 1, S.i + 1);
     clearTimeout(armT); clearTimeout(revealT);
     document.querySelectorAll('.floaty').forEach(e => e.remove());
-    enter();
-    // a duo round needs duos even if we jumped straight into it
-    if (['sync', 'act'].includes(step().k)) { ensureDuos(); if (step().k === 'act') setupAct(); }
+    for (let guard = 0; guard < 20; guard++) {
+      enter();
+      // a duo round needs duos even if we jumped straight into it
+      if (['sync', 'act'].includes(step().k)) { ensureDuos(); if (step().k === 'act') setupAct(); }
+      // nothing to play here (no confession left, no duo left): move on by itself
+      if (S.phase !== 'skip' || S.i >= STEPS.length - 1) break;
+      S.i += d < 0 ? -1 : 1;
+    }
     update();
   }
   function skipRound() {
@@ -592,7 +638,6 @@ function host() {
   const whoOptions = () => seats();
 
   // ---- duos ----
-  function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function makeDuos() {
     const sh = shuffle(seats()); const out = [];
     while (sh.length) out.push(sh.splice(0, sh.length === 3 ? 3 : 2));
@@ -643,7 +688,8 @@ function host() {
         }
         return { ...V, title: `You're in, ${nm(seat)}!`, text: 'While everyone joins: mimosas poured? Phone on silent? Little ones settled?', list: seats().map(s => `${em(s)} ${nm(s)}${S.conf[s] && Object.keys(S.conf[s]).length === DATA.conf.length ? ' ✓' : ' (writing…)'}`), ...(isCap ? { btns: [{ label: 'Everyone is in: start!', a: 'next' }] } : { note: 'Waiting for the captain to start.' }) };
       }
-      case 'intro': return { ...V, kicker: `Round ${st.r + 1} of ${ROUNDS.length}`, title: rd.title, text: rd.how, ...cont("Let's go") };
+      case 'open': return { ...V, kicker: 'Previously, on 2026…', title: DATA.open.title, text: DATA.open.text, ...cont('Rewind!') };
+      case 'intro': return { ...V, kicker: `Round ${st.r + 1} of ${ROUNDS.length}`, title: rd.title, text: (rd.story ? rd.story + '\n\n' : '') + rd.how, ...cont("Let's go") };
       case 'duos': { const p = partner(seat); return { ...V, kicker: 'Duo draw', title: p.length ? `You're with ${p.map(nm).join(' & ')}` : 'You go solo this time', text: p.length ? 'Find them, high-five, and get in sync.' : '', ...cont() }; }
       case 'stand': {
         const r = rankOf(seat), last = ranked()[ranked().length - 1];
@@ -702,7 +748,7 @@ function host() {
         if (ph === 'bet') {
           if (bets[seat] !== undefined) return { ...V, title: `You bet ${bets[seat]}`, text: `${Object.keys(bets).length}/${seats().length} bets in.` };
           const o = betOpts(seat);
-          return { ...V, kicker: 'Final wager', title: 'How much do you bet?', text: 'The question comes after the bets. It is about the movies.', btns: o.map((b, i) => ({ label: b === S.p[seat].score && b > 0 ? `All in: ${b}` : `${b} points`, a: 'bet:' + i, ghost: i === 0 ? 1 : 0 })), buzz: 1 };
+          return { ...V, kicker: 'Final wager', title: 'How much do you bet?', text: `The question comes after the bets. Category: ${st.cat || '2026'}.`, btns: o.map((b, i) => ({ label: b === S.p[seat].score && b > 0 ? `All in: ${b}` : `${b} points`, a: 'bet:' + i, ghost: i === 0 ? 1 : 0 })), buzz: 1 };
         }
         if (ph === 'reveal') { const ok = a && a.v === st.a; return { ...V, title: ok ? 'You won the bet!' : 'Bet lost', text: (S.last[seat] ? (S.last[seat] > 0 ? '+' : '') + S.last[seat] + ' points' : 'Nothing gained, nothing lost') + (ok ? '' : '\nFinish your mimosa 🥂'), ...cont('To the results') }; }
         if (a) return { ...V, title: 'Locked in ✓', text: answered(), ...timer() };
@@ -768,7 +814,7 @@ function host() {
   let prevPos = {}, prevBoard = '';
   function board(st) {
     const el = $('#board');
-    const show = !['lobby', 'final'].includes(st.k);
+    const show = !['lobby', 'final', 'open'].includes(st.k);
     document.body.classList.toggle('noboard', !show);
     if (!show) { el.innerHTML = ''; prevBoard = ''; return; }
     const r = ranked();
@@ -822,7 +868,8 @@ function host() {
           <p class="small">© = captain: their phone moves the game on. Click a player to make them captain. TV keys: → or Space next, ← back, F full screen.</p></div>
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan to join · up to ${MAXP} players</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Game online' : esc(net)}${R && R.up ? ' · backup route ready' : ''}</span></div></div>`;
       }
-      case 'intro': return `<div class="intro"><p class="kicker">Round ${st.r + 1} of ${ROUNDS.length} · ${esc(rd.sub)}</p><h1 class="mega">${esc(rd.title)}</h1><p class="emo">${esc(rd.emo)}</p><p class="lede">${esc(rd.how)}</p></div>`;
+      case 'open': return `<div class="intro open"><p class="kicker">Previously, on 2026…</p><h1 class="mega">${esc(DATA.open.title)}</h1><ol class="rules"><li><b>12 rounds</b>, January to December, plus a few surprises.</li><li><b>Answer on your phone.</b> Right and fast scores most.</li><li><b>Live leaderboard</b> on the right. Watch it move.</li><li><b>🥂 Checkpoints:</b> last place sips their mimosa.</li><li><b>Captain ©</b> ${esc(S.cap ? em(S.cap) + ' ' + nm(S.cap) : '')} moves the game on.</li></ol><p class="lede">${seats().length} players. One winner. Let's rewind.</p></div>`;
+      case 'intro': return `<div class="intro"><p class="kicker">Round ${st.r + 1} of ${ROUNDS.length} · ${esc(rd.sub)}</p><h1 class="mega">${esc(rd.title)}</h1>${rd.story ? `<p class="story">${esc(rd.story)}</p>` : ''}<p class="emo">${esc(rd.emo)}</p><p class="lede">${esc(rd.how)}</p></div>`;
       case 'duos': return `<div class="intro"><p class="kicker">Duo draw</p><h1>Your random duos</h1><div class="duos">${(S.duos || []).map((p, i) => `<div class="duo" style="--i:${i}">${p.map(s => `<span>${esc(em(s))} ${esc(nm(s))}</span>`).join('<i>+</i>')}</div>`).join('')}</div><p class="lede">Find your partner. Sit together.</p></div>`;
       case 'stand': {
         const r = ranked(), last = r[r.length - 1];
@@ -832,7 +879,7 @@ function host() {
       }
       case 'mc': case 'tf': {
         const list = st.k === 'tf' ? ['Fact', 'Fake'] : st.opts;
-        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · Q${st.j + 1}/${rd.steps.length} ${diff(st)}</p><h2>${esc(st.q)}</h2>${optsHtml(st, list)}${bar()}${chips(st)}${factHtml(st)}${S.phase === 'reveal' && st.k === 'tf' ? '<p class="small">Wrong? Take a sip 🥂</p>' : ''}</div>`;
+        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · Q${st.j + 1}/${st.n} ${diff(st)}</p><h2>${esc(st.q)}</h2>${optsHtml(st, list)}${bar()}${chips(st)}${factHtml(st)}${S.phase === 'reveal' && st.k === 'tf' ? '<p class="small">Wrong? Take a sip 🥂</p>' : ''}</div>`;
       }
       case 'num': {
         const a = ans();
@@ -841,7 +888,7 @@ function host() {
           const o = res().order || [];
           body = `<div class="bigans">${fmt(st.a)} <small>${esc(st.unit)}</small></div><ol class="guesses">${o.map((s, i) => `<li class="${i < 3 ? 'top' : ''}"><span>${esc(em(s))} ${esc(nm(s))}</span><b>${fmt(a[s].v)}</b>${S.last[s] ? `<em>+${S.last[s]}</em>` : ''}</li>`).join('')}</ol>`;
         }
-        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · Q${st.j + 1}/${rd.steps.length}</p><h2>${esc(st.q)}</h2>${body}${bar()}${chips(st)}${factHtml(st)}</div>`;
+        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · Q${st.j + 1}/${st.n}</p><h2>${esc(st.q)}</h2>${body}${bar()}${chips(st)}${factHtml(st)}</div>`;
       }
       case 'who': {
         const R0 = res();
@@ -851,7 +898,7 @@ function host() {
         if (S.phase === 'reveal') {
           body = `<p class="result">It was ${esc(em(R0.author))} ${esc(nm(R0.author))}!</p><div class="votes">${expected().filter(s => a[s]).map(s => `<span class="${a[s].v === R0.author ? 'ok' : ''}">${esc(em(s))} ${esc(nm(s))} → ${esc(nm(a[s].v))}</span>`).join('')}</div>`;
         }
-        return `<div class="qcard"><p class="kicker">Whose 2026 is it? · ${st.j + 1}/${rd.steps.length}</p><p class="lede">${esc(DATA.confLabel[R0.k])}</p><h2 class="quote">“${esc(R0.text)}”</h2>${body}${bar()}${chips(st)}</div>`;
+        return `<div class="qcard"><p class="kicker">Whose 2026 is it? · ${st.j + 1}/${st.n}</p><p class="lede">${esc(DATA.confLabel[R0.k])}</p><h2 class="quote">“${esc(R0.text)}”</h2>${body}${bar()}${chips(st)}</div>`;
       }
       case 'sync': {
         const a = ans();
@@ -860,7 +907,7 @@ function host() {
         if (S.phase === 'reveal') {
           body += `<div class="syncs">${(S.duos || []).map(p => { const ok = p.length > 1 && p.every(s => a[s] && a[s].v === (a[p[0]] || {}).v); return `<div class="sy ${ok ? 'ok' : ''}">${p.map(s => `<span>${esc(em(s))} ${esc(nm(s))}: <b>${a[s] ? esc(st.duoOpts ? nm(a[s].v) : st.opts[a[s].v]) : '—'}</b></span>`).join('')}<strong>${ok ? 'In sync +400' : p.length > 1 ? 'Out of sync' : 'Solo'}</strong></div>`; }).join('')}</div>`;
         } else if (st.duoOpts) body = '<p class="lede">Pick yourself or your duo partner on your phone.</p>';
-        return `<div class="qcard"><p class="kicker">In Sync · ${st.j + 1}/${rd.steps.length}</p><h2>${esc(st.q)}</h2>${S.phase === 'reveal' && !st.duoOpts ? '' : ''}${body}${bar()}${chips(st)}</div>`;
+        return `<div class="qcard"><p class="kicker">In Sync · ${st.j + 1}/${st.n}</p><h2>${esc(st.q)}</h2>${S.phase === 'reveal' && !st.duoOpts ? '' : ''}${body}${bar()}${chips(st)}</div>`;
       }
       case 'act': {
         const A = res();
@@ -869,7 +916,7 @@ function host() {
         const n = STEPS.filter(x => x.k === 'act' && x.r === st.r).indexOf(st) + 1;
         if (S.phase === 'ready') return `<div class="intro"><p class="kicker">Act it out · duo ${n}</p><h1>${who}</h1><p class="lede">${esc(nm(A.actor))}, press start on your phone when ready. ${st.secs} seconds.</p><div class="row"><button data-a="actstart">Start timer</button></div></div>`;
         if (S.phase === 'ask') return `<div class="intro act"><p class="kicker">Act it out · duo ${n}</p><h1>${who}</h1><div class="count"><b>${A.got || 0}</b><small>guessed</small></div>${bar()}<p class="small">Only ${esc(nm(A.actor))}'s phone shows the 2026 moments.</p></div>`;
-        return `<div class="intro"><p class="kicker">Act it out · duo ${n}</p><h1>${A.got || 0} guessed!</h1><ul class="items">${st.items.map((t, i) => `<li class="${A.log && A.log[i] ? 'ok' : A.log && A.log[i] === 0 ? 'no' : 'na'}">${esc(t)}</li>`).join('')}</ul><p class="lede">+${250 * (A.got || 0)} each for ${who.split(' · ')[0].replace(' acts', '')} and partner.</p></div>`;
+        return `<div class="intro"><p class="kicker">Act it out · duo ${n}</p><h1>${A.got || 0} guessed!</h1><ul class="items">${st.items.map((t, i) => `<li class="${A.log && A.log[i] ? 'ok' : A.log && A.log[i] === 0 ? 'no' : 'na'}">${esc(t)}</li>`).join('')}</ul><p class="lede">+${250 * (A.got || 0)} each for ${[A.actor, ...(A.guessers || [])].map(x => `${esc(em(x))} ${esc(nm(x))}`).join(' & ')}.</p></div>`;
       }
       case 'hal': {
         const a = ans();
@@ -878,7 +925,7 @@ function host() {
       }
       case 'wager': {
         const bets = res().bets || {};
-        if (S.phase === 'bet') return `<div class="intro"><p class="kicker">Final wager</p><h1>Place your bets</h1><p class="lede">The category is: the movies. Bet on your phone.</p><div class="status">${seats().map(s => `<span class="chip ${bets[s] !== undefined ? 'on' : ''}">${esc(em(s))} ${esc(nm(s))}${bets[s] !== undefined ? ' ✓' : '…'}</span>`).join('')}</div></div>`;
+        if (S.phase === 'bet') return `<div class="intro"><p class="kicker">Final wager</p><h1>Place your bets</h1><p class="lede">The category is: <b>${esc(st.cat || '2026')}</b>. Bet on your phone.</p><div class="status">${seats().map(s => `<span class="chip ${bets[s] !== undefined ? 'on' : ''}">${esc(em(s))} ${esc(nm(s))}${bets[s] !== undefined ? ' ✓' : '…'}</span>`).join('')}</div></div>`;
         const reveal = S.phase === 'reveal' ? `<div class="votes">${seats().map(s => `<span class="${S.last[s] > 0 ? 'ok' : ''}">${esc(em(s))} ${esc(nm(s))}: ${S.last[s] > 0 ? '+' : ''}${S.last[s] || 0}</span>`).join('')}</div>` : '';
         return `<div class="qcard"><p class="kicker">Final wager ${diff(st)}</p><h2>${esc(st.q)}</h2>${optsHtml(st, st.opts)}${bar()}${chips(st)}${reveal}${factHtml(st)}</div>`;
       }
@@ -955,7 +1002,7 @@ function host() {
     const a = e.target.closest('[data-a]');
     if (!a) return;
     const k = a.dataset.a;
-    if (k === 'reset') { const room = S.room, key = S.key; S = fresh(); S.room = room; S.key = key; for (const c of conns.keys()) { try { c.close(); } catch {} } conns.clear(); update(); return; }
+    if (k === 'reset') { const room = S.room, key = S.key; S = fresh(); S.room = room; S.key = key; newPlan(); for (const c of conns.keys()) { try { c.close(); } catch {} } conns.clear(); update(); return; }
     if (k === 'fs') return fs();
     if (k === 'restart') return askRestart();
     if (k === 'start') return tvNext();
@@ -972,6 +1019,7 @@ function host() {
       closeOverlay();
       const keep = { p: S.p, order: S.order, conf: S.conf, cap: S.cap };
       Object.assign(S, blank(), keep);
+      newPlan();
       for (const s of seats()) S.p[s].score = 0;
       prevPos = {};
       update();
@@ -1011,7 +1059,7 @@ function host() {
     for (const [cid, pc] of relayConns) if (Date.now() - pc.last > 35000) { conns.delete(pc); relayConns.delete(cid); gone = true; }
     if (gone) renderTV();
   }, 10000);
-  window.__r26 = { get S() { return S; }, STEPS, go, tvNext };
+  window.__r26 = { get S() { return S; }, get STEPS() { return STEPS; }, go, tvNext };
 }
 
 ROOM ? phone() : host();
