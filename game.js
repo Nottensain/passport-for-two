@@ -132,6 +132,56 @@ function shrink(file, max = 1100) {
   });
 }
 
+// ---------- backup route: encrypted relay over public MQTT brokers ----------
+// Used when a direct (WebRTC) phone-to-laptop link can't be made. Messages are
+// AES-GCM encrypted with a key that only travels inside the QR code link.
+const BROKERS = Q.get('mq') ? [Q.get('mq')] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+async function relay(K, topics, onMsg, onUp) {
+  const enc = new TextEncoder();
+  const h = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+  const base = 'p4t/' + [...(await h('topic:' + K)).slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const key = await crypto.subtle.importKey('raw', await h('key:' + K), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const seen = new Set(), parts = {}, clients = [];
+  const recv = async (topic, buf) => {
+    let m; try { m = JSON.parse(buf.toString()); } catch { return; }
+    if (!m || !m.id || seen.has(m.id + ':' + m.i)) return;
+    seen.add(m.id + ':' + m.i);
+    let s = m.p;
+    if (m.n > 1) {
+      const P = parts[m.id] = parts[m.id] || [];
+      P[m.i] = m.p;
+      for (let i = 0; i < m.n; i++) if (P[i] === undefined) return;
+      s = P.join(''); delete parts[m.id];
+    }
+    try {
+      const [a, b] = s.split('.');
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(a) }, key, unb64(b));
+      onMsg(JSON.parse(new TextDecoder().decode(pt)), topic.slice(base.length + 1));
+    } catch {}
+  };
+  for (const url of BROKERS) {
+    try {
+      const c = mqtt.connect(url, { clientId: 'p4t_' + rid(), clean: true, reconnectPeriod: 3000, connectTimeout: 8000, keepalive: 30 });
+      c.on('connect', () => { c.subscribe(topics.map(t => base + '/' + t), { qos: 0 }); onUp && onUp(); });
+      c.on('message', recv);
+      c.on('error', () => {});
+      clients.push(c);
+    } catch {}
+  }
+  return {
+    get up() { return clients.some(c => c.connected); },
+    async pub(t, obj) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj))));
+      const s = b64(iv) + '.' + b64(ct), id = rid(), CH = 40000, n = Math.ceil(s.length / CH) || 1;
+      for (const c of clients) if (c.connected) for (let i = 0; i < n; i++) c.publish(base + '/' + t, JSON.stringify({ id, n, i, p: s.slice(i * CH, (i + 1) * CH) }), { qos: 0 });
+    },
+  };
+}
+
 // =====================================================================
 // PHONE
 // =====================================================================
@@ -139,15 +189,16 @@ function phone() {
   document.body.className = 'phone';
   $('#hud').remove();
   const root = $('#stage');
+  const K = Q.get('k');
   let cid = store.get('p4t-cid');
   if (!cid) { cid = Math.random().toString(36).slice(2); store.set('p4t-cid', cid); }
   let name = store.get('p4t-name') || '';
-  let peer, conn, status = 'Connecting…', lastId = null, retrying = false;
+  let peer, conn, lastId = null, retrying = false, mode = null, R = null, fbT, pingT;
 
   const bar = document.createElement('div');
   bar.id = 'status';
   document.body.append(bar);
-  const setStatus = s => { status = s; bar.textContent = s; bar.className = s === 'Connected' ? 'ok' : ''; };
+  const setStatus = (s, ok) => { bar.textContent = s; bar.className = ok ? 'ok' : ''; };
 
   function ask() {
     root.innerHTML = `<div class="ph-body join"><p class="kicker">Passport for Two</p><h2>What should we call you?</h2>
@@ -158,39 +209,70 @@ function phone() {
       name = $('#nm').value.trim();
       if (!name) return;
       store.set('p4t-name', name);
-      root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>';
-      connect();
+      start();
     };
   }
-  function send(m) { if (conn && conn.open) conn.send(m); }
+  function onData(d) {
+    if (d.t === 'full') { root.innerHTML = '<div class="ph-body"><h2>This trip is full</h2><p class="ph-text">Two passports are already on board. Ask for a new game on the TV.</p></div>'; return; }
+    if (d.t !== 'view') return;
+    if (mode === 'relay') setStatus('Connected (backup route)', true);
+    const v = d.view;
+    theme(document.body, { col: v.col });
+    if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
+    lastId = v.id;
+    renderPanel(v, root, send);
+  }
+  function send(m) {
+    if (mode === 'relay' && R) R.pub('up', { cid, d: m });
+    else if (conn && conn.open) conn.send(m);
+  }
   function retry() {
-    if (retrying) return;
-    retrying = true;
+    if (retrying || mode === 'relay') return;
+    retrying = true; mode = null;
     setStatus('Reconnecting…');
     setTimeout(() => { retrying = false; try { peer && peer.destroy(); } catch {} connect(); }, 2000);
+    fallbackSoon();
   }
   function connect() {
+    if (mode === 'relay' || Q.get('relay')) return;
     setStatus('Connecting…');
-    peer = new Peer(PEER_OPTS);
+    try { peer = new Peer(PEER_OPTS); } catch { return fallbackSoon(0); }
     peer.on('open', () => {
       conn = peer.connect(PREFIX + ROOM, { reliable: true });
-      conn.on('open', () => { setStatus('Connected'); conn.send({ t: 'hello', cid, name }); });
-      conn.on('data', d => {
-        if (d.t === 'full') { root.innerHTML = '<div class="ph-body"><h2>This trip is full</h2><p class="ph-text">Two passports are already on board. Ask for a new game on the TV.</p></div>'; return; }
-        if (d.t !== 'view') return;
-        const v = d.view;
-        theme(document.body, { col: v.col });
-        if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
-        lastId = v.id;
-        renderPanel(v, root, send);
+      conn.on('open', () => {
+        if (mode === 'relay') { try { peer.destroy(); } catch {} return; }
+        mode = 'rtc'; clearTimeout(fbT);
+        setStatus('Connected', true); conn.send({ t: 'hello', cid, name });
       });
+      conn.on('data', onData);
       conn.on('close', retry);
       conn.on('error', retry);
     });
     peer.on('error', retry);
     peer.on('disconnected', retry);
   }
-  if (name) { root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>'; connect(); } else ask();
+  function fallbackSoon(ms = 7000) {
+    if (!K || R) return;
+    clearTimeout(fbT);
+    fbT = setTimeout(async () => {
+      if (mode === 'rtc' || R) return;
+      setStatus('Trying the backup route…');
+      try {
+        R = await relay(K, ['down/' + cid, 'down/all'], d => d.t === 'who' ? R.pub('up', { cid, d: { t: 'hello', cid, name } }) : onData(d), () => { if (mode === 'relay') R.pub('up', { cid, d: { t: 'hello', cid, name } }); });
+        mode = 'relay';
+        try { peer && peer.destroy(); } catch {}
+        const hello = () => R.up ? R.pub('up', { cid, d: { t: 'hello', cid, name } }) : setTimeout(hello, 500);
+        hello();
+        clearInterval(pingT); pingT = setInterval(() => R.up && R.pub('up', { cid, d: { t: 'ping' } }), 10000);
+      } catch { setStatus('Could not connect. Check Wi-Fi and rescan the code.'); }
+    }, ms);
+  }
+  function start() {
+    root.innerHTML = '<div class="ph-body"><h2>Scanning passport…</h2></div>';
+    connect();
+    fallbackSoon(Q.get('relay') ? 0 : 7000);
+  }
+  if (name) start(); else ask();
   const bar2 = document.createElement('div');
   bar2.id = 'react';
   const EMO = ['❤️', '🔥', '😂', '😘', '🥂'];
@@ -215,20 +297,23 @@ function phone() {
 function host() {
   document.body.className = 'tv';
   const mkRoom = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
-  const fresh = () => ({ v: TRIP.version, room: (S && S.room) || mkRoom(), i: 0, phase: 'ask', p: { 1: { name: 'Player 1', score: 0, cid: null }, 2: { name: 'Player 2', score: 0, cid: null } }, ans: {}, res: {}, spin: {}, timerEnd: 0 });
+  const mkKey = () => [...crypto.getRandomValues(new Uint8Array(15))].map(b => 'abcdefghijkmnopqrstuvwxyz23456789'[b % 33]).join('');
+  const fresh = () => ({ v: TRIP.version, room: (S && S.room) || mkRoom(), key: (S && S.key) || mkKey(), i: 0, phase: 'ask', p: { 1: { name: 'Player 1', score: 0, cid: null }, 2: { name: 'Player 2', score: 0, cid: null } }, ans: {}, res: {}, spin: {}, timerEnd: 0 });
   let PH = store.get('p4t-photos') || {};
   const savePH = () => { try { localStorage.setItem('p4t-photos', JSON.stringify(PH)); } catch { /* too big: keep in memory only */ } };
   let S = store.get('p4t-state');
   if (!S || S.v !== TRIP.version) S = fresh();
   let peer, net = 'Connecting to the airline…', tries = 0, toastT, flyT, spinT;
+  if (!S.key) S.key = mkKey();
   const conns = new Map();
+  let R = null;
 
   const save = () => store.set('p4t-state', S);
   const step = () => STEPS[S.i];
   const city = st => CITIES[st.c];
   const nm = s => S.p[s].name;
   const online = s => [...conns.values()].includes(s);
-  const joinUrl = () => location.origin + location.pathname + '?room=' + S.room + (PS ? `&ps=${PS}&pp=${Q.get('pp') || 9000}` : '');
+  const joinUrl = () => location.origin + location.pathname + '?room=' + S.room + '&k=' + S.key + (PS ? `&ps=${PS}&pp=${Q.get('pp') || 9000}` : '') + (Q.get('mq') ? '&mq=' + encodeURIComponent(Q.get('mq')) : '');
 
   function resolve() {
     if (S.res[S.i]) return S.res[S.i];
@@ -615,7 +700,7 @@ function host() {
         return `<div class="lobby"><div class="copy"><p class="kicker">A date-night adventure for two</p><h1>${esc(TRIP.title)}</h1><p class="lede">${esc(TRIP.tagline)}</p>
           <div class="pls">${pl}</div><div class="row"><button data-a="start">Start the adventure</button><button class="ghost" data-a="reset">New game</button><button class="ghost" data-a="fs">Full screen</button></div>
           <p class="small">On the TV: → or Space moves on, ← goes back, F toggles full screen. No phones? Use “answer on TV”.</p></div>
-          <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan with <b>both</b> phones</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Airline online' : esc(net)}</span></div></div>`;
+          <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan with <b>both</b> phones</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Airline online' : esc(net)}${R && R.up ? ' · backup route ready' : ''}</span></div></div>`;
       }
       case 'story': return `<div class="card"><p class="kicker">${esc(st.kicker || c.name)}</p><h1>${esc(fill(st.title))}</h1><p class="lede">${esc(fill(st.text))}</p></div>`;
       case 'arrive': return `<div class="card arrive"><p class="kicker">Now landing · ${esc(c.country)}</p><h1 class="city">${esc(c.name)}</h1><p class="lede">${esc(fill(c.intro))}</p><p class="fact"><b>Did you know?</b> ${esc(c.fact)}</p>${c.music ? `<p class="music"><b>♫ Soundtrack</b> Put on: ${esc(c.music)}</p>` : ''}</div>`;
@@ -737,6 +822,25 @@ function host() {
   resolve();
   renderTV();
   openPeer();
+
+  // backup route for phones that can't connect directly
+  const relayConns = new Map();
+  relay(S.key, ['up'], env => {
+    if (!env || typeof env.cid !== 'string' || !env.d) return;
+    let pc = relayConns.get(env.cid);
+    if (!pc) { pc = { open: true, relay: true, close() { conns.delete(pc); relayConns.delete(env.cid); }, send: m => R && R.pub('down/' + env.cid, m) }; relayConns.set(env.cid, pc); }
+    pc.last = Date.now();
+    if (env.d.t !== 'hello' && !conns.has(pc)) {
+      const seat = [1, 2].find(x => S.p[x].cid === env.cid);
+      if (seat) { conns.set(pc, seat); update(); }
+    }
+    onData(pc, env.d);
+  }, () => { renderTV(); setTimeout(() => R && R.pub('down/all', { t: 'who' }), 400); }).then(r => { R = r; }).catch(() => {});
+  setInterval(() => {
+    let gone = false;
+    for (const [cid, pc] of relayConns) if (Date.now() - pc.last > 35000) { conns.delete(pc); relayConns.delete(cid); gone = true; }
+    if (gone) renderTV();
+  }, 10000);
 }
 
 ROOM ? phone() : host();
