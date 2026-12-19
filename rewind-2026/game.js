@@ -40,6 +40,7 @@ function build(plan) {
     if (r.items) list.forEach((s0, j) => { s0.items = ((plan[r.id + ':items'] || [])[j] || r.items.slice(j * r.per, (j + 1) * r.per).map((_, k) => j * r.per + k)).map(k => r.items[k]); s0.itemIds = ((plan[r.id + ':items'] || [])[j] || []).map(k => r.id + ':it:' + k); });
     list.forEach((s0, j) => out.push({ ...s0, r: ri, j, n: list.length }));
   });
+  out.push({ k: 'recap', r: ROUNDS.length - 1 });
   out.push({ k: 'final', r: ROUNDS.length - 1 });
   return out;
 }
@@ -111,6 +112,7 @@ function renderPanel(v, el, send) {
   if (v.num) body += `<form class="ph-form num"><input type="text" inputmode="decimal" autocomplete="off" placeholder="Your guess${v.num.unit ? ' (' + esc(v.num.unit) + ')' : ''}"><button>Lock it in</button></form>`;
   if (v.list) body += `<ul class="ph-list">${v.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   if (v.btns) body += `<div class="ph-btns">${v.btns.map((b, i) => `<button data-b="${i}" class="${b.ghost ? 'ghost' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
+  if (v.song) body += v.song.cap ? `<a class="ph-song" target="_blank" rel="noopener" href="https://open.spotify.com/search/${encodeURIComponent(v.song.t + ' ' + v.song.a)}">▶ Play on Spotify<small>${esc(v.song.t)} · ${esc(v.song.a)}</small></a>` : `<p class="ph-note">🎵 ${esc(v.song.t)} · ${esc(v.song.a)}</p>`;
   if (v.note) body += `<p class="ph-note">${esc(v.note)}</p>`;
   const html = head + `<div class="ph-body">${body}</div>`;
   // keep typed text if the view did not really change
@@ -684,7 +686,13 @@ function host() {
   }
 
   // ---- phone views ----
+  const songFor = st => st.k === 'lobby' ? DATA.songs.lobby : st.k === 'recap' ? DATA.songs.recap : st.k === 'intro' ? round(st).song : null;
   function viewFor(seat) {
+    const v = viewFor0(seat), so = songFor(step());
+    if (so) v.song = { ...so, cap: seat === S.cap };
+    return v;
+  }
+  function viewFor0(seat) {
     const st = step(), rd = round(st), ph = S.phase, a = (S.ans[S.i] || {})[seat];
     const V = { id: S.i, col: rd ? rd.col : LOBBY_COL, me: nm(seat), emo: em(seat), score: S.p[seat].score, rank: S.i > 0 ? rankOf(seat) : 0 };
     const isCap = seat === S.cap;
@@ -710,6 +718,7 @@ function host() {
         const r = rankOf(seat), last = ranked()[ranked().length - 1];
         return { ...V, title: r === 1 ? "You're in the lead!" : `You're number ${r}`, text: seat === last && seats().length > 1 ? 'Last place takes a sip. Cheers! 🥂' : 'Check the leaderboard on the TV.', ...cont() };
       }
+      case 'recap': return { ...V, kicker: 'Before the results…', title: 'Wait, that was all 2026?! 🤯', text: 'Look at the TV.', ...cont('Reveal the winner') };
       case 'final': {
         const r = rankOf(seat);
         return { ...V, title: r === 1 ? 'You won 2026! 🏆' : `You finished number ${r}`, text: DATA.wrap };
@@ -836,7 +845,7 @@ function host() {
   let prevPos = {}, prevBoard = '';
   function board(st) {
     const el = $('#board');
-    const show = !['lobby', 'final', 'open'].includes(st.k);
+    const show = !['lobby', 'final', 'open', 'recap'].includes(st.k);
     document.body.classList.toggle('noboard', !show);
     if (!show) { el.innerHTML = ''; prevBoard = ''; return; }
     const r = ranked();
@@ -884,14 +893,14 @@ function host() {
       case 'lobby': {
         const qr = qrcode(0, 'M'); qr.addData(joinUrl()); qr.make();
         const pl = seats().map(s => { const c = S.conf[s] ? Object.keys(S.conf[s]).length : 0; return `<button class="pchip ${online(s) ? 'on' : ''}" data-cap="${s}" title="Click to make captain"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}${s === S.cap ? ' ©' : ''}</b><small>${online(s) ? (c >= DATA.conf.length ? 'Ready' : `Confessions ${c}/${DATA.conf.length}`) : 'Phone asleep'}</small></button>`; }).join('');
-        return `<div class="lobby"><div class="copy"><p class="kicker">The year-in-review party game</p><h1 class="mega">REWIND<span>2026</span></h1><p class="lede">${esc(DATA.tagline)}</p>
+        return `<div class="lobby"><div class="copy"><p class="kicker">The year-in-review party game</p><h1 class="mega">REWIND<span>2026</span></h1><p class="lede">${esc(DATA.tagline)}</p>${songLine(DATA.songs.lobby, 'While everyone joins')}
           <div class="pls">${pl || '<p class="small">Waiting for phones…</p>'}</div>
           <div class="row"><button data-a="start">Start the game</button><button class="ghost" data-a="reset">New game</button><button class="ghost" data-a="fs">Full screen</button></div>
           <p class="small">© = captain: their phone moves the game on. Click a player to make them captain. TV keys: → or Space next, ← back, F full screen.</p></div>
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}<p>Scan to join · up to ${MAXP} players</p><small>${esc(joinUrl())}</small><span class="net">${net === 'online' ? 'Game online' : esc(net)}${R && R.up ? ' · backup route ready' : ''}</span></div></div>`;
       }
       case 'open': return `<div class="intro open"><p class="kicker">Previously, on 2026…</p><h1 class="mega">${esc(DATA.open.title)}</h1><ol class="rules"><li><b>${ROUNDS.length} rounds</b>, January to December: about ${STEPS.filter(x => !['lobby', 'open', 'intro', 'duos', 'stand', 'final'].includes(x.k)).length} questions and challenges.</li><li><b>Answer on your phone.</b> Right and fast scores most.</li><li><b>Live leaderboard</b> on the right. Watch it move.</li><li><b>🥂 Checkpoints:</b> last place sips their mimosa.</li><li><b>Captain ©</b> ${esc(S.cap ? em(S.cap) + ' ' + nm(S.cap) : '')} moves the game on.</li></ol><p class="lede">${seats().length} players. One winner. Let's rewind.</p></div>`;
-      case 'intro': return `<div class="intro"><p class="kicker">Round ${st.r + 1} of ${ROUNDS.length} · ${esc(rd.sub)}</p><h1 class="mega">${esc(rd.title)}</h1>${rd.story ? `<p class="story">${esc(rd.story)}</p>` : ''}<p class="emo">${esc(rd.emo)}</p><p class="lede">${esc(rd.how)}</p></div>`;
+      case 'intro': return `<div class="intro"><p class="kicker">Round ${st.r + 1} of ${ROUNDS.length} · ${esc(rd.sub)}</p><h1 class="mega">${esc(rd.title)}</h1>${rd.story ? `<p class="story">${esc(rd.story)}</p>` : ''}<p class="emo">${esc(rd.emo)}</p><p class="lede">${esc(rd.how)}</p>${songLine(rd.song)}</div>`;
       case 'duos': return `<div class="intro"><p class="kicker">Duo draw</p><h1>Your random duos</h1><div class="duos">${(S.duos || []).map((p, i) => `<div class="duo" style="--i:${i}">${p.map(s => `<span>${esc(em(s))} ${esc(nm(s))}</span>`).join('<i>+</i>')}</div>`).join('')}</div><p class="lede">Find your partner. Sit together.</p></div>`;
       case 'stand': {
         const r = ranked(), last = r[r.length - 1];
@@ -961,10 +970,17 @@ function host() {
         const reveal = S.phase === 'reveal' ? `<div class="votes">${seats().map(s => `<span class="${S.last[s] > 0 ? 'ok' : ''}">${esc(em(s))} ${esc(nm(s))}: ${S.last[s] > 0 ? '+' : ''}${S.last[s] || 0}</span>`).join('')}</div>` : '';
         return `<div class="qcard"><p class="kicker">Final wager ${diff(st)}</p><h2>${esc(st.q)}</h2>${optsHtml(st, st.opts)}${bar()}${chips(st)}${reveal}${factHtml(st)}</div>`;
       }
+      case 'recap': {
+        const done = STEPS.map((x, i) => ({ x, i })).filter(({ x, i }) => i < S.i && ['mc', 'num', 'wager'].includes(x.k) && S.ans[i] && Object.keys(S.ans[i]).length);
+        const pickN = done.length > 16 ? Array.from({ length: 16 }, (_, j) => done[Math.floor(j * done.length / 16)]) : done;
+        const cards = pickN.map(({ x }, j) => `<div class="rc" style="--i:${j}"><small>${esc(x.q)}</small><b>${x.k === 'num' ? `${fmt(x.a)} ${esc(x.unit)}` : esc(x.opts[x.a])}</b></div>`).join('');
+        return `<div class="recap"><p class="kicker">Before the results…</p><h1 class="mega">Wait, that was <span>all 2026?!</span></h1><div class="rcs">${cards}</div><p class="lede rc-end" style="--i:${pickN.length}">Every single thing you just played happened this year. 🤯</p>${songLine(DATA.songs.recap, 'Play us out')}</div>`;
+      }
       case 'final': return finale();
     }
     return '';
   }
+const songLine = (so, lab = 'Round soundtrack') => so ? `<p class="song">🎵 ${lab}: <b>${esc(so.t)}</b> · ${esc(so.a)}<small>The captain can start it on Spotify from their phone</small></p>` : '';
   function finale() {
     const r = ranked();
     const st = s => stat(s);
