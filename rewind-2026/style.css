@@ -164,7 +164,7 @@ body.noboard #board{display:none}
 @media (max-height:820px){body.tv{font-size:clamp(12px,1.2vw,24px)}.mega{font-size:4.4em}.qcard h2{font-size:2em}}
 
 /* ---------- PHONE ---------- */
-body.phone{overflow:auto;font-size:17px;background:radial-gradient(120% 60% at 0% 0%,color-mix(in srgb,var(--c2) 22%,var(--c1)),var(--c1) 60%) fixed}
+body.phone{overflow:auto;font-size:17px;background:var(--c1,#0b0b14);background:radial-gradient(120% 60% at 0% 0%,color-mix(in srgb,var(--c2) 22%,var(--c1)),var(--c1) 60%) fixed}
 body.phone #stage{display:block;padding:0 0 7.5em;min-height:100vh}
 .ph-top{position:sticky;top:0;display:flex;justify-content:space-between;gap:1em;padding:.7em 1em;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);font-weight:700;font-size:.9em;z-index:2}
 .ph-body{padding:1.1em 1.1em 1em}

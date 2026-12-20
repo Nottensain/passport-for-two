@@ -268,6 +268,7 @@ function phone() {
     };
   }
   const hello = () => ({ t: 'hello', cid, name, emo });
+  let lastFk = '';
   function onData(d) {
     if (d.t === 'full') { root.innerHTML = '<div class="ph-body"><h2>The game is full</h2><p class="ph-text">All seats are taken. Ask the host to start a new game.</p></div>'; return; }
     if (d.t !== 'view') return;
@@ -276,8 +277,14 @@ function phone() {
     const v = d.view;
     theme(document.body, v.col);
     if (v.id !== lastId && v.buzz) { try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {} }
+    // keep whatever was being typed if the same screen is redrawn
+    const fld = root.querySelector('.ph-form textarea, .ph-form input');
+    const fk = [v.id, v.conf, v.title, v.q, v.kicker].join('|'), same = fk === lastFk; lastFk = fk;
+    const draft = fld && same ? fld.value : '', focused = fld && document.activeElement === fld;
     lastId = v.id;
     renderPanel(v, root, send);
+    const nf = root.querySelector('.ph-form textarea, .ph-form input');
+    if (nf && nf !== fld && same && (draft || focused)) { nf.value = draft; if (focused) { nf.focus(); try { nf.setSelectionRange(draft.length, draft.length); } catch {} } }
   }
   function send(m) {
     if (mode === 'relay' && R) R.pub('up', { cid, d: m });
@@ -292,13 +299,14 @@ function phone() {
   }
   function connect() {
     if (mode === 'relay' || Q.get('relay')) return;
+    if (!window.RTCPeerConnection) return fallbackSoon(0);
     setStatus('Connecting…');
     try { peer = new Peer(PEER_OPTS); } catch { return fallbackSoon(0); }
     peer.on('open', () => {
       conn = peer.connect(PREFIX + ROOM, { reliable: true });
       conn.on('open', () => {
         if (mode === 'relay') { try { peer.destroy(); } catch {} return; }
-        mode = 'rtc'; clearTimeout(fbT);
+        mode = 'rtc'; clearTimeout(fbT); fbAt = 0;
         setStatus('Connected', true); conn.send(hello());
       });
       conn.on('data', onData);
@@ -308,10 +316,16 @@ function phone() {
     peer.on('error', retry);
     peer.on('disconnected', retry);
   }
+  // start the backup route once; repeated WebRTC errors must not keep pushing it back
+  let fbAt = 0;
   function fallbackSoon(ms = 7000) {
     if (!K || R) return;
+    const at = Date.now() + ms;
+    if (fbAt && fbAt <= at) return;
+    fbAt = at;
     clearTimeout(fbT);
     fbT = setTimeout(async () => {
+      fbAt = 0;
       if (mode === 'rtc' || R) return;
       setStatus('Trying the backup route…');
       try {
