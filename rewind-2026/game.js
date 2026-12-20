@@ -73,7 +73,7 @@ function markSeen(ids) {
   ids.forEach(id => { seen[id] = (seen[id] || 0) + 1; });
   store.set('seen', seen);
 }
-const TIMED = { mc: 20, tf: 12, num: 30, who: 25, sync: 20, room: 30, hal: 60, wager: 25 };
+const TIMED = { mc: 20, tf: 12, num: 30, mine: 30, who: 25, sync: 20, room: 30, hal: 60, wager: 25 };
 const ANSWER = Object.keys(TIMED);
 
 // ---------- sound ----------
@@ -356,11 +356,12 @@ function host() {
   const mkRoom = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
   const mkKey = () => [...crypto.getRandomValues(new Uint8Array(15))].map(b => 'abcdefghijkmnopqrstuvwxyz23456789'[b % 33]).join('');
   let S = store.get('state');
-  const blank = () => ({ i: 0, phase: 'ask', p: {}, order: [], ans: {}, res: {}, snap: {}, conf: {}, last: {}, stats: {}, cap: null, qStart: 0, qEnd: 0, used: [] });
+  const blank = () => ({ i: 0, phase: 'ask', p: {}, order: [], ans: {}, res: {}, snap: {}, conf: {}, mine: {}, last: {}, stats: {}, cap: null, qStart: 0, qEnd: 0, used: [], mineUsed: [] });
   const fresh = () => ({ v: DATA.version, room: (S && S.room) || mkRoom(), key: (S && S.key) || mkKey(), ...blank() });
   if (!S || S.v !== DATA.version) S = fresh();
   const newPlan = () => { S.plan = drawPlan(); STEPS = build(S.plan); };
   if (!S.plan) newPlan(); else STEPS = build(S.plan);
+  S.mine = S.mine || {}; S.mineUsed = S.mineUsed || [];
   let peer, net = 'Connecting…', tries = 0, toastT, armT, revealT;
   const conns = new Map();
   let R = null, upT = 0;
@@ -419,6 +420,7 @@ function host() {
       S.p[seat].name = n;
       S.p[seat].emo = EMOJIS.includes(d.emo) ? d.emo : (S.p[seat].emo || '🙂');
       conns.set(c, seat);
+      if (!S.mine[seat]) assignMine(seat);
       if (step().k === 'duos' || ['sync', 'act'].includes(step().k)) ensureDuos();
       update();
       return;
@@ -435,15 +437,18 @@ function host() {
   // ---- game flow ----
   function enter() {
     const st = step();
+    const prevSubj = S.res[S.i] && S.res[S.i].subj;
     S.phase = 'ask'; S.qStart = 0; S.qEnd = 0; S.last = {};
     delete S.ans[S.i]; delete S.res[S.i];
     S.snap[S.i] = Object.fromEntries(seats().map(s => [s, S.p[s].score]));
     markSeen(st.id ? [st.id] : st.itemIds);
     if (st.k === 'who') pickConfession();
+    if (st.k === 'mine') { S.mineUsed = (S.mineUsed || []).filter(x => x !== prevSubj); pickMine(); }
     if (st.k === 'duos') makeDuos();
     if (st.k === 'act') { S.phase = 'ready'; setupAct(); }
     if (st.k === 'wager') S.phase = 'bet';
     if (TIMED[st.k] && S.phase === 'ask') startClock(TIMED[st.k]);
+    if (st.k === 'mine' && S.phase === 'skip') { S.qStart = S.qEnd = 0; }
     if (st.k === 'intro') sfx.whoosh();
     if (st.k === 'final') { sfx.end(); setTimeout(() => confetti(500), 400); }
     if (st.k === 'who' && !res().text) S.phase = 'skip';
@@ -500,6 +505,7 @@ function host() {
     const st = step();
     if (st.k === 'sync') return seats().filter(s => partner(s).length);
     if (st.k === 'who') return seats().filter(s => s !== res().author);
+    if (st.k === 'mine') return seats().filter(s => s !== res().subj);
     return seats();
   }
   function allIn() { const a = ans(); const e = expected(); return e.length && e.every(s => a[s] !== undefined && (step().k !== 'room' || a[s].g !== undefined)); }
@@ -519,8 +525,9 @@ function host() {
         stat(s).tsum += x.t; stat(s).tn++;
         if (x.v === st.a) { const left = Math.max(0, 1 - x.t / total); award(s, Math.round(base * (.5 + .5 * left) / 10) * 10); stat(s).right++; anyRight = true; }
       }
-    } else if (st.k === 'num') {
-      const g = seats().filter(s => a[s]).map(s => ({ s, d: Math.abs(a[s].v - st.a) })).sort((x, y) => x.d - y.d);
+    } else if (st.k === 'num' || st.k === 'mine') {
+      const target = st.k === 'mine' ? res().a : st.a;
+      const g = expected().filter(s => a[s]).map(s => ({ s, d: Math.abs(a[s].v - target) })).sort((x, y) => x.d - y.d);
       const pts = [1000, 600, 300]; let rank = 0;
       g.forEach((x, i) => { if (i > 0 && x.d > g[i - 1].d) rank = i; if (rank < 3) award(x.s, pts[rank]); if (x.d === 0) award(x.s, 500); });
       res().order = g.map(x => x.s);
@@ -562,6 +569,10 @@ function host() {
   function handle(seat, d) {
     const st = step();
     if (d.t === 'react') return floatUp(String(d.e).slice(0, 4), seat);
+    if (d.t === 'conf' && d.k === 'mine') {
+      const v = +d.val; if (!isFinite(v) || !S.mine[seat]) return;
+      S.mine[seat].v = v; update(); return;
+    }
     if (d.t === 'conf') {
       const c = DATA.conf.find(x => x.k === d.k); if (!c) return;
       (S.conf[seat] = S.conf[seat] || {})[d.k] = String(d.val).slice(0, 80);
@@ -580,13 +591,13 @@ function host() {
         update(); return;
       }
       let v = d.val;
-      if (st.k === 'num') { v = +v; if (!isFinite(v)) return; }
+      if (st.k === 'num' || st.k === 'mine') { v = +v; if (!isFinite(v)) return; }
       else if (st.k === 'hal') { v = String(v).slice(0, 100); }
       else { v = +v; if (!Number.isInteger(v)) return; }
       if (st.k === 'who') v = whoOptions()[v];
       if (st.k === 'sync' && st.duoOpts) v = syncOpts(seat)[v] !== undefined ? syncSeat(seat, v) : undefined;
       if (v === undefined) return;
-      if (ans()[seat] !== undefined && ['num', 'hal', 'who', 'sync'].includes(st.k) === false) return; // speed rounds lock the first tap
+      if (ans()[seat] !== undefined && ['num', 'mine', 'hal', 'who', 'sync'].includes(st.k) === false) return; // speed rounds lock the first tap
       ans()[seat] = { v, t: Date.now() - S.qStart };
       closeOverlay();
       if (allIn()) { clearTimeout(revealT); revealT = setTimeout(() => { if (S.phase === 'ask' && step() === st) { reveal(); update(); } }, 700); }
@@ -597,6 +608,7 @@ function host() {
   function act(a, seat) {
     const st = step();
     if (a === 'next') { if (seat && seat !== S.cap) return; return tvNext(); }
+    if (a === 'mineswap' && seat && step().k === 'lobby') { assignMine(seat, true); return update(); }
     if (st.k === 'wager' && S.phase === 'bet' && /^bet:\d$/.test(a)) {
       const opts = betOpts(seat); const b = opts[+a.slice(4)]; if (b === undefined) return;
       (res().bets = res().bets || {})[seat] = b;
@@ -639,6 +651,22 @@ function host() {
     go(1);
   }
 
+  // ---- my 2026 in numbers ----
+  function assignMine(seat, swap) {
+    const old = S.mine[seat] ? S.mine[seat].q : -1;
+    const taken = new Set(seats().filter(s => s !== seat && S.mine[s]).map(s => S.mine[s].q));
+    let pool = DATA.mine.map((_, i) => i).filter(i => !taken.has(i) && i !== old);
+    if (!pool.length) pool = DATA.mine.map((_, i) => i).filter(i => i !== old);
+    S.mine[seat] = { q: pool[Math.random() * pool.length | 0] };
+  }
+  const hasMine = s => S.mine[s] && S.mine[s].v !== undefined;
+  function pickMine() {
+    const left = seats().filter(s => hasMine(s) && !S.mineUsed.includes(s));
+    if (!left.length) { S.res[S.i] = {}; S.phase = 'skip'; return; }
+    const x = left[Math.random() * left.length | 0];
+    S.mineUsed = [...S.mineUsed, x];
+    S.res[S.i] = { subj: x, q: DATA.mine[S.mine[x].q], a: S.mine[x].v, n: S.mineUsed.length, of: seats().filter(hasMine).length };
+  }
   // ---- whose 2026 ----
   function pickConfession() {
     const used = new Set(S.used || []);
@@ -709,7 +737,9 @@ function host() {
           const n = DATA.conf.indexOf(next) + 1;
           return { ...V, conf: next.k, kicker: `Secret confession ${n} of ${DATA.conf.length}`, title: next.q, input: { ph: next.ph, max: 60, btn: 'Save' }, note: 'Nobody sees this yet. It might come back to haunt you later.' };
         }
-        return { ...V, title: `You're in, ${nm(seat)}!`, text: 'While everyone joins: mimosas poured? Phone on silent? Little ones settled?', list: seats().map(s => `${em(s)} ${nm(s)}${S.conf[s] && Object.keys(S.conf[s]).length === DATA.conf.length ? ' ✓' : ' (writing…)'}`), ...(isCap ? { btns: [{ label: 'Everyone is in: start!', a: 'next' }] } : { note: 'Waiting for the captain to start.' }) };
+        const M = S.mine[seat];
+        if (M && M.v === undefined) return { ...V, conf: 'mine', kicker: 'One last secret: a number', title: DATA.mine[M.q], num: { unit: '' }, btns: [{ label: "Can't answer that? Swap question", a: 'mineswap', ghost: 1 }], note: 'Answer honestly (rough is fine). Later, everyone tries to guess it.' };
+        return { ...V, title: `You're in, ${nm(seat)}!`, text: 'While everyone joins: mimosas poured? Phone on silent? Little ones settled?', list: seats().map(s => `${em(s)} ${nm(s)}${S.conf[s] && Object.keys(S.conf[s]).length === DATA.conf.length && hasMine(s) ? ' ✓' : ' (writing…)'}`), ...(isCap ? { btns: [{ label: 'Everyone is in: start!', a: 'next' }] } : { note: 'Waiting for the captain to start.' }) };
       }
       case 'open': return { ...V, kicker: 'Previously, on 2026…', title: DATA.open.title, text: DATA.open.text, ...cont('Rewind!') };
       case 'intro': return { ...V, kicker: `Round ${st.r + 1} of ${ROUNDS.length}`, title: rd.title, text: (rd.story ? rd.story + '\n\n' : '') + rd.how, ...cont("Let's go") };
@@ -732,6 +762,15 @@ function host() {
         if (ph === 'reveal') { const o = res().order || []; const i = o.indexOf(seat); return { ...V, title: i === 0 ? 'Closest!' : i > 0 ? `Number ${i + 1} closest` : 'No guess', text: `Answer: ${fmt(st.a)} ${st.unit}\n${gained()}`, ...cont() }; }
         if (a) return { ...V, title: `Locked in: ${fmt(a.v)}`, text: answered(), ...timer() };
         return { ...V, kicker: 'Closest number', q: st.q, num: { unit: st.unit }, ...timer(), buzz: 1 };
+      }
+      case 'mine': {
+        const M = res();
+        if (ph === 'skip') return { ...V, title: 'Everyone has been guessed', ...cont('Skip') };
+        const mq = `${nm(M.subj)}: ${M.q}`;
+        if (ph === 'reveal') { const o = res().order || []; const i = o.indexOf(seat); return { ...V, title: seat === M.subj ? `They guessed you!` : i === 0 ? 'Closest!' : i > 0 ? `Number ${i + 1} closest` : 'No guess', text: `${nm(M.subj)}'s answer: ${fmt(M.a)}\n${gained()}`, ...cont() }; }
+        if (seat === M.subj) return { ...V, kicker: "It's about you!", title: 'Poker face', text: `${M.q}\nYou said ${fmt(M.a)}. Watch them guess.`, ...timer() };
+        if (a) return { ...V, title: `Locked in: ${fmt(a.v)}`, text: answered() + '\nYou can still change it.', num: { unit: '' }, ...timer() };
+        return { ...V, kicker: `${em(M.subj)} ${nm(M.subj)}'s 2026`, q: mq, num: { unit: '' }, ...timer(), buzz: 1 };
       }
       case 'who': {
         const R0 = res();
@@ -892,7 +931,7 @@ function host() {
     switch (st.k) {
       case 'lobby': {
         const qr = qrcode(0, 'M'); qr.addData(joinUrl()); qr.make();
-        const pl = seats().map(s => { const c = S.conf[s] ? Object.keys(S.conf[s]).length : 0; return `<button class="pchip ${online(s) ? 'on' : ''}" data-cap="${s}" title="Click to make captain"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}${s === S.cap ? ' ©' : ''}</b><small>${online(s) ? (c >= DATA.conf.length ? 'Ready' : `Confessions ${c}/${DATA.conf.length}`) : 'Phone asleep'}</small></button>`; }).join('');
+        const pl = seats().map(s => { const c = S.conf[s] ? Object.keys(S.conf[s]).length : 0; return `<button class="pchip ${online(s) ? 'on' : ''}" data-cap="${s}" title="Click to make captain"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}${s === S.cap ? ' ©' : ''}</b><small>${online(s) ? (c >= DATA.conf.length && hasMine(s) ? 'Ready' : `Secrets ${c + (hasMine(s) ? 1 : 0)}/${DATA.conf.length + 1}`) : 'Phone asleep'}</small></button>`; }).join('');
         return `<div class="lobby"><div class="copy"><p class="kicker">The year-in-review party game</p><h1 class="mega">REWIND<span>2026</span></h1><p class="lede">${esc(DATA.tagline)}</p>${songLine(DATA.songs.lobby, 'While everyone joins')}
           <div class="pls">${pl || '<p class="small">Waiting for phones…</p>'}</div>
           <div class="row"><button data-a="start">Start the game</button><button class="ghost" data-a="reset">New game</button><button class="ghost" data-a="fs">Full screen</button></div>
@@ -920,6 +959,16 @@ function host() {
           body = `<div class="bigans">${fmt(st.a)} <small>${esc(st.unit)}</small></div><ol class="guesses">${o.map((s, i) => `<li class="${i < 3 ? 'top' : ''}"><span>${esc(em(s))} ${esc(nm(s))}</span><b>${fmt(a[s].v)}</b>${S.last[s] ? `<em>+${S.last[s]}</em>` : ''}</li>`).join('')}</ol>`;
         }
         return `<div class="qcard"><p class="kicker">${esc(rd.title)} · Q${st.j + 1}/${st.n}</p><h2>${esc(st.q)}</h2>${body}${bar()}${chips(st)}${factHtml(st)}</div>`;
+      }
+      case 'mine': {
+        const M = res(), a = ans();
+        if (S.phase === 'skip') return `<div class="intro"><h1>Everyone has been guessed</h1><p class="lede">Moving on!</p></div>`;
+        let body = '';
+        if (S.phase === 'reveal') {
+          const o = res().order || [];
+          body = `<div class="bigans">${fmt(M.a)}</div><ol class="guesses">${o.map((s, i) => `<li class="${i < 3 ? 'top' : ''}"><span>${esc(em(s))} ${esc(nm(s))}</span><b>${fmt(a[s].v)}</b>${S.last[s] ? `<em>+${S.last[s]}</em>` : ''}</li>`).join('')}</ol>`;
+        } else body = `<p class="lede">${esc(nm(M.subj))} already answered in the lobby. Everyone else: type your guess.</p>`;
+        return `<div class="qcard"><p class="kicker">${esc(rd.title)} · ${M.n}/${M.of}</p><p class="mine-who">${esc(em(M.subj))} ${esc(nm(M.subj))}</p><h2>${esc(M.q)}</h2>${body}${bar()}${chips(st)}</div>`;
       }
       case 'who': {
         const R0 = res();
@@ -1066,7 +1115,7 @@ const songLine = (so, lab = 'Round soundtrack') => so ? `<p class="song">🎵 ${
       <div class="row"><button id="rsYes">Restart</button><button class="ghost" id="rsNo">Keep playing</button></div></div>`;
     $('#rsYes').onclick = () => {
       closeOverlay();
-      const keep = { p: S.p, order: S.order, conf: S.conf, cap: S.cap };
+      const keep = { p: S.p, order: S.order, conf: S.conf, mine: S.mine, cap: S.cap };
       Object.assign(S, blank(), keep);
       newPlan();
       for (const s of seats()) S.p[s].score = 0;
