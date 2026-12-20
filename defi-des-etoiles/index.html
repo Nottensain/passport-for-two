@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Le Défi des Étoiles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg1:#1b1f4b;--bg2:#3a1d5c;--gold:#ffd23f;--ink:#fff;--soft:#c9c6ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Baloo 2",system-ui,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 50% 0%,var(--bg2),var(--bg1) 70%);overflow:hidden}
+#sky{position:fixed;inset:0;pointer-events:none}
+#sky i{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;opacity:.5}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:1.2vh 2vw;z-index:3}
+#jar{display:flex;align-items:center;gap:.6vw;font-size:4.2vh;font-weight:800;color:var(--gold)}
+#jar .bar{width:22vw;height:2.2vh;border-radius:2vh;background:#ffffff22;overflow:hidden}
+#jar .fill{height:100%;background:linear-gradient(90deg,#ffb703,var(--gold));transition:width .8s ease}
+#tools button{font:inherit;font-size:2.6vh;background:#ffffff1c;color:#fff;border:0;border-radius:1.4vh;padding:.6vh 1.2vw;margin-left:.6vw;cursor:pointer}
+#tools button:hover{background:#ffffff33}
+main{position:fixed;inset:8vh 3vw 3vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:2}
+.tag{font-size:3.4vh;font-weight:700;color:var(--soft);letter-spacing:.05em;text-transform:uppercase}
+h1{font-size:9vh;line-height:1;margin:.6vh 0;font-weight:800}
+h2{font-size:6.5vh;line-height:1.05;margin:.6vh 0;font-weight:800}
+.en{font-size:3.2vh;color:var(--soft);margin:.3vh 0 1vh}
+.big{font-size:30vh;line-height:1.1;margin:1vh 0}
+.mid{font-size:18vh;line-height:1.1}
+.twist{display:inline-block;margin-top:1vh;background:#ffffff18;border-radius:2vh;padding:.8vh 2vw;font-size:4.4vh;font-weight:700}
+.twist small{display:block;font-size:2.8vh;color:var(--soft);font-weight:500}
+.row{display:flex;gap:2vw;justify-content:center;margin-top:3vh;flex-wrap:wrap}
+.btn{font:inherit;font-weight:800;font-size:4.4vh;border:0;border-radius:3vh;padding:1.6vh 3.4vw;cursor:pointer;background:var(--gold);color:#2b1a4a;box-shadow:0 .8vh 0 #c99700}
+.btn:active{transform:translateY(.5vh);box-shadow:0 .3vh 0 #c99700}
+.btn.alt{background:#ffffff26;color:#fff;box-shadow:0 .8vh 0 #ffffff14}
+.btn small{display:block;font-size:2.4vh;font-weight:600;opacity:.8}
+.timer{font-size:12vh;font-weight:800;color:var(--gold);line-height:1}
+.dot{width:26vh;height:26vh;border-radius:50%;margin:2vh auto;border:1vh solid #ffffff55}
+.pop{animation:pop .45s ease-out}
+@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.hint{position:fixed;bottom:1vh;left:0;right:0;text-align:center;font-size:2.2vh;color:#ffffff70;z-index:2}
+.trap{color:#ff6b6b}
+.ok{color:#7dffa1}
+.who{font-size:5vh;font-weight:800;margin:1vh 0}
+.stars-earned{font-size:8vh;letter-spacing:1vw}
+#fall{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+#fall span{position:absolute;top:-8vh;font-size:5vh;animation:drop linear forwards}
+@keyframes drop{to{transform:translateY(115vh) rotate(200deg)}}
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<div id="fall"></div>
+<header id="hud">
+  <div id="jar">⭐ <span id="count">0</span><div class="bar"><div class="fill" id="fill" style="width:0"></div></div></div>
+  <div id="tools"><button id="snd">🔊 Voix</button><button id="fs">⛶ Plein écran</button><button id="restart">↺ Recommencer</button></div>
+</header>
+<main id="stage"></main>
+<div class="hint" id="hint">Espace / → : suivant · ← : retour · F : plein écran</div>
+<script>
+(function(){
+// ---------- background stars (static, no flashing)
+const sky=document.getElementById('sky');
+for(let i=0;i<90;i++){const s=document.createElement('i');s.style.left=Math.random()*100+'vw';s.style.top=Math.random()*100+'vh';s.style.opacity=(.2+Math.random()*.6).toFixed(2);sky.appendChild(s)}
+
+// ---------- content
+const ANIMALS=[
+ ['🐘',"l'éléphant",'an elephant'],['🐒','le singe','a monkey'],['🐸','la grenouille','a frog'],['🦖','le dinosaure','a dinosaur'],
+ ['🐧','le pingouin','a penguin'],['🐍','le serpent','a snake'],['🐔','la poule','a chicken'],['🦀','le crabe','a crab'],
+ ['🐈','le chat','a cat'],['🐕','le chien','a dog'],['🐰','le lapin','a rabbit'],['🦁','le lion','a lion'],
+ ['🐙','la pieuvre','an octopus'],['🦘','le kangourou','a kangaroo'],['🐌','l’escargot','a snail'],['🦩','le flamant rose','a flamingo'],
+ ['✈️',"l'avion",'a plane'],['🚀','la fusée','a rocket'],['🤖','le robot','a robot'],['👻','le fantôme','a ghost'],
+ ['🦸','le super-héros','a superhero'],['🧑‍🚒','le pompier','a firefighter'],['⚽','jouer au foot','playing football'],['🪥','se brosser les dents','brushing teeth'],
+ ['🏊','nager','swimming'],['🎸','jouer de la guitare','playing guitar'],['🍝','manger des spaghettis','eating spaghetti'],['🎅','le Père Noël','Santa Claus']
+];
+const TWISTS=[
+ ['… au ralenti 🐢','… in slow motion'],['… très très fatigué 😴','… exhausted'],['… très fâché 😠','… furious'],
+ ['… qui a très froid 🥶','… freezing cold'],['… qui danse 💃','… dancing'],['… qui a peur 😱','… terrified'],
+ ['… très amoureux 😍','… madly in love'],['… très pressé ⏰','… in a huge hurry'],['… qui a le hoquet 😮','… with hiccups'],['… à l’opéra 🎭','… at the opera']
+];
+const SIMON=[
+ ['👃','touche ton nez','touch your nose'],['🦘','saute !','jump!'],['🌀','tourne sur toi-même','spin around'],['🙌','lève les bras','arms up'],
+ ['👏','tape dans tes mains','clap your hands'],['🦶','touche tes pieds','touch your toes'],['😝','fais une grimace','make a funny face'],
+ ['🤖','marche comme un robot','walk like a robot'],['😘','fais un bisou volant','blow a kiss'],['😛','tire la langue','stick your tongue out'],
+ ['🦁','rugis comme un lion','roar like a lion'],['🦩','tiens-toi sur un pied','stand on one foot'],['👂','touche tes oreilles','touch your ears'],
+ ['🐔','fais la poule','do the chicken'],['🙈','cache tes yeux','cover your eyes'],['💪','montre tes muscles','show your muscles'],
+ ['🐸','saute comme une grenouille','hop like a frog'],['🤫','chut ! un doigt sur la bouche','shh! finger on lips']
+];
+const HUNT=[
+ ['#e63946','quelque chose de ROUGE','something RED'],['#3a86ff','quelque chose de BLEU','something BLUE'],
+ ['#ffd60a','quelque chose de JAUNE','something YELLOW'],['#38b000','quelque chose de VERT','something GREEN'],
+ ['#ffffff','quelque chose de BLANC','something WHITE'],['#111111','quelque chose de NOIR','something BLACK'],
+ ['#ff8800','quelque chose d’ORANGE','something ORANGE'],['#ff70a6','quelque chose de ROSE','something PINK'],
+ ['🧸','quelque chose de DOUX','something SOFT'],['⚽','quelque chose de ROND','something ROUND'],
+ ['👟','une CHAUSSURE','a SHOE'],['🥄','une CUILLÈRE','a SPOON'],['🛋️','un COUSSIN','a CUSHION'],['🧦','une CHAUSSETTE','a SOCK']
+];
+
+// ---------- helpers
+const $=id=>document.getElementById(id);
+const stage=$('stage');
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+let voiceOn=true,frVoice=null;
+function pickVoice(){const v=speechSynthesis.getVoices();frVoice=v.find(x=>/^fr(-|_)FR/i.test(x.lang))||v.find(x=>/^fr/i.test(x.lang))||null}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function say(t){if(!voiceOn||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[^\p{L}\p{N}\s'’!?,.-]/gu,''));u.lang='fr-FR';if(frVoice)u.voice=frVoice;u.rate=.95;u.pitch=1.1;speechSynthesis.speak(u)}catch(e){}}
+
+let AC=null;
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC}
+function tone(f,d=.15,type='sine',vol=.2,when=0){const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.value=f;const t=c.currentTime+when;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+d+.02)}
+const ding=()=>{tone(880,.18,'triangle',.25);tone(1320,.3,'triangle',.2,.12)};
+const beep=()=>tone(660,.12,'square',.08);
+const buzz=()=>tone(180,.4,'sawtooth',.12);
+
+// party music for statues musicales: simple happy loop
+let music=null;
+function musicStart(){const c=ac();if(!c||music)return;const g=c.createGain();g.gain.value=.16;g.connect(c.destination);
+ const bpm=132,step=60/bpm/2;const mel=[0,4,7,12,7,4,9,7, 5,9,12,9,7,4,2,4];const bass=[0,0,7,7,5,5,7,7];const root=261.63;let i=0,next=c.currentTime+.05;
+ const f=n=>root*Math.pow(2,n/12);
+ const tick=()=>{while(next<c.currentTime+.25){const k=i%16;const o=c.createOscillator(),e=c.createGain();o.type='square';o.frequency.value=f(mel[k]);e.gain.setValueAtTime(.35,next);e.gain.exponentialRampToValueAtTime(.001,next+step*.9);o.connect(e);e.connect(g);o.start(next);o.stop(next+step);
+   if(k%2===0){const b=c.createOscillator(),be=c.createGain();b.type='triangle';b.frequency.value=f(bass[(k/2)|0]-24);be.gain.setValueAtTime(.9,next);be.gain.exponentialRampToValueAtTime(.001,next+step*1.8);b.connect(be);be.connect(g);b.start(next);b.stop(next+step*2)}
+   if(k%4===0){const n=c.createOscillator(),ne=c.createGain();n.type='sine';n.frequency.setValueAtTime(120,next);n.frequency.exponentialRampToValueAtTime(40,next+.12);ne.gain.setValueAtTime(.9,next);ne.gain.exponentialRampToValueAtTime(.001,next+.15);n.connect(ne);ne.connect(g);n.start(next);n.stop(next+.16)}
+   next+=step;i++}};
+ tick();music={g,id:setInterval(tick,60)}}
+function musicStop(){if(!music)return;clearInterval(music.id);try{music.g.gain.setTargetAtTime(0,AC.currentTime,.02);const g=music.g;setTimeout(()=>g.disconnect(),300)}catch(e){}music=null}
+
+// ---------- game plan (about 15 minutes)
+const PLAN=['mime-kid','hunt','simon','mime-adult','statues','hunt','mime-kid','simon','mime-adult','hunt','statues','mime-kid'];
+const MAXSTARS=PLAN.reduce((s,r)=>s+(r==='simon'||r==='statues'?2:1),0)+0;
+let G;
+function newGame(){G={i:-1,stars:0,phase:'intro',animals:shuffle(ANIMALS),twists:shuffle(TWISTS),simon:shuffle(SIMON),hunt:shuffle(HUNT),hist:[]};}
+newGame();
+
+// ---------- timers
+let T=[];const later=(fn,ms)=>{const id=setTimeout(fn,ms);T.push(id);return id};
+let iv=null;function clearTimers(){T.forEach(clearTimeout);T=[];if(iv){clearInterval(iv);iv=null}musicStop()}
+
+function setStars(n){G.stars=n;$('count').textContent=n;$('fill').style.width=Math.min(100,n/MAXSTARS*100)+'%'}
+function addStars(n){setStars(G.stars+n);ding();rain(n*4,'⭐')}
+function rain(n,ch){const f=$('fall');for(let k=0;k<n;k++){const s=document.createElement('span');s.textContent=ch;s.style.left=Math.random()*96+'vw';s.style.animationDuration=(2.2+Math.random()*1.6)+'s';s.style.animationDelay=(Math.random()*.8)+'s';f.appendChild(s);setTimeout(()=>s.remove(),5000)}}
+
+let lastKey='';
+function show(html,key){if(key!==lastKey){stage.innerHTML='<div class="pop">'+html+'</div>';lastKey=key}else{stage.firstChild.innerHTML=html}}
+
+// ---------- screens
+function intro(){clearTimers();show(`
+ <div class="tag">Tous ensemble · Everyone together</div>
+ <h1>⭐ Le Défi des Étoiles ⭐</h1>
+ <div class="en">The Star Challenge: mime, hunt, dance and freeze. We win stars as a team!</div>
+ <div class="mid">🐘🦖🕺🔴</div>
+ <div class="en">≈ 15 min · 12 manches / rounds · lève-toi ! / stand up!</div>
+ <div class="row"><button class="btn" data-go="next">C'est parti ! <small>Let's go</small></button></div>`,'intro');
+ say("Bienvenue au Défi des Étoiles ! On joue tous ensemble pour gagner des étoiles. C'est parti ?")}
+
+function roundIntro(){
+ const r=PLAN[G.i];const n=G.i+1;
+ const info={
+  'mime-kid':['🎭','Mime !','Mime it!',"Au tour du petit champion ! Les grands ferment les yeux.","The kid mimes, the grown-ups guess. Grown-ups: close your eyes!"],
+  'mime-adult':['🎭','Mime !','Mime it!',"Au tour d'un adulte ! Les autres ferment les yeux.","A grown-up mimes (with a twist!). Everyone else: close your eyes!"],
+  'hunt':['🏃','Vite, trouve !','Quick, find it!',"Cours chercher la bonne chose avant la fin du temps !","Run and grab the right thing before time runs out!"],
+  'simon':['🫡','Jacques a dit','Simon says',"Fais seulement si Jacques a dit !","Only do it if Jacques a dit (Simon says)!"],
+  'statues':['🕺','Statues musicales','Freeze dance',"Danse ! Quand la musique s'arrête : statue !","Dance! When the music stops: freeze!"]
+ }[r];
+ show(`<div class="tag">Manche ${n} / ${PLAN.length}</div>
+ <div class="mid">${info[0]}</div><h1>${info[1]}</h1><div class="en">${info[2]}</div>
+ <div class="who">${info[3]}</div><div class="en">${info[4]}</div>
+ <div class="row"><button class="btn" data-go="start">Go ! <small>Start</small></button></div>`,'ri'+G.i);
+ say(info[1]+' ! '+info[3]);
+ G.phase='round-intro';
+}
+
+// --- mime
+function mimeCard(){
+ const r=PLAN[G.i];const a=G.animals.pop()||ANIMALS[0];const adult=r==='mime-adult';const tw=adult?(G.twists.pop()||TWISTS[0]):null;
+ G.cur={a,tw};G.phase='mime-card';
+ show(`<div class="tag">${adult?'Seulement le mimeur regarde !':'Seulement le petit champion regarde !'} · Mimer only!</div>
+  <div class="big">${a[0]}</div><h2>${a[1]}</h2>
+  ${tw?`<div class="twist">${tw[0]}<small>${a[2]} ${tw[1]}</small></div>`:''}
+  <div class="row"><button class="btn" data-go="hide">🙈 Cacher et mimer ! <small>Hide it, start miming (60 s)</small></button></div>`,'mc'+G.i);
+ // never say the answer aloud: the guessers would hear it
+ say(adult?'Mimeur, regarde bien !':"Regarde bien l'image, et mime-la !");
+}
+function mimeGo(){G.phase='mime-go';let left=60;const draw=()=>show(`
+ <div class="tag">Devinez ! · Guess!</div><div class="mid">🎭❓</div>
+ <div class="timer">${left}</div><div class="en">Ouvrez les yeux et devinez ! · Open your eyes and guess!</div>
+ <div class="row"><button class="btn" data-go="found">✅ Trouvé ! <small>Got it</small></button><button class="btn alt" data-go="nope">⏭ Montrer <small>Reveal</small></button></div>`,'mg'+G.i);
+ draw();say('Ouvrez les yeux ! Devinez !');
+ iv=setInterval(()=>{left--;if(left<=3&&left>0)beep();if(left<=0){clearInterval(iv);iv=null;buzz();mimeReveal(false);return}draw()},1000)}
+function mimeReveal(ok){clearTimers();const {a,tw}=G.cur;G.phase='done';if(ok)addStars(1);
+ show(`<div class="tag">${ok?'Bravo ! · Well done!':'C’était… · It was…'}</div><div class="big">${a[0]}</div>
+  <h2>${a[1]} ${tw?tw[0]:''}</h2><div class="en">${a[2]} ${tw?tw[1]:''}</div>
+  ${ok?'<div class="stars-earned">⭐</div>':''}
+  <div class="row"><button class="btn" data-go="next">Suivant → <small>Next</small></button></div>`,'mr'+G.i);
+ say((ok?'Bravo ! ':"C'était ")+a[1])}
+
+// --- hunt
+function huntGo(){const h=G.hunt.pop()||HUNT[0];G.cur=h;G.phase='hunt';let left=15;
+ const vis=h[0].startsWith('#')?`<div class="dot" style="background:${h[0]}"></div>`:`<div class="big" style="font-size:24vh">${h[0]}</div>`;
+ const draw=()=>show(`<div class="tag">Vite, trouve ! · Quick, find</div>${vis}<h2>${h[1]}</h2><div class="en">${h[2]}</div>
+  <div class="timer">${left}</div>
+  <div class="row"><button class="btn" data-go="found">✅ On a trouvé ! <small>Found it</small></button><button class="btn alt" data-go="nope">❌ Raté <small>Missed</small></button></div>`,'h'+G.i);
+ draw();say('Vite ! Trouve '+h[1].toLowerCase()+' !');
+ iv=setInterval(()=>{left--;if(left<=3&&left>0)beep();if(left<=0){clearInterval(iv);iv=null;buzz();huntEnd(null);return}draw()},1000)}
+function huntEnd(ok){clearTimers();G.phase='done';
+ if(ok===null){show(`<div class="tag">Temps écoulé ! · Time's up!</div><div class="mid">⏰</div><h2>Vous l'avez ?</h2><div class="en">Did you get it?</div>
+  <div class="row"><button class="btn" data-go="found">✅ Oui ! <small>Yes</small></button><button class="btn alt" data-go="nope">❌ Non <small>No</small></button></div>`,'he'+G.i);G.phase='hunt';say("Temps écoulé ! Vous l'avez ?");return}
+ if(ok)addStars(1);
+ show(`<div class="tag">${ok?'Bravo ! · Well done!':'Pas grave ! · Never mind!'}</div><div class="mid">${ok?'🏆':'🙃'}</div>${ok?'<div class="stars-earned">⭐</div>':''}
+  <div class="row"><button class="btn" data-go="next">Suivant → <small>Next</small></button></div>`,'hr'+G.i);
+ say(ok?'Bravo ! Une étoile !':'Pas grave !')}
+
+// --- simon says
+function simonGo(){G.phase='simon';const cmds=[];for(let k=0;k<6;k++){cmds.push(G.simon.pop()||SIMON[k])}
+ // 2 traps among 6, never the first one
+ const traps=new Set(shuffle([1,2,3,4,5]).slice(0,2));let k=0;
+ const one=()=>{if(k>=cmds.length){simonEnd();return}const c=cmds[k];const trap=traps.has(k);
+  show(`<div class="tag">Jacques a dit · Simon says · ${k+1}/6</div><div class="big">${c[0]}</div>
+   <h2>${trap?'':'Jacques a dit : '}${c[1]}</h2><div class="en">${trap?'':'Simon says: '}${c[2]}</div>`,'s'+G.i+'-'+k);
+  say((trap?'':'Jacques a dit, ')+c[1]);
+  later(()=>{if(trap){show(`<div class="tag">Jacques a dit · ${k+1}/6</div><div class="big">🙅</div><h2 class="trap">Piège ! Jacques n'a rien dit !</h2><div class="en">Trap! Simon didn't say! If you moved… oops 😄</div>`,'st'+G.i+'-'+k);say("Piège ! Jacques n'a rien dit !");buzz();later(()=>{k++;one()},3200)}else{k++;one()}},5200)};
+ one();
+ }
+function simonEnd(){clearTimers();G.phase='done';addStars(2);
+ show(`<div class="tag">Fini ! · Done!</div><div class="mid">🎉</div><h2>Bravo, vous avez bien écouté !</h2><div class="en">Great listening!</div><div class="stars-earned">⭐⭐</div>
+  <div class="row"><button class="btn" data-go="next">Suivant → <small>Next</small></button></div>`,'se'+G.i);say('Bravo tout le monde ! Deux étoiles !')}
+
+// --- freeze dance
+function statuesGo(){G.phase='statues';let rounds=4,k=0;
+ const dance=()=>{show(`<div class="tag">Statues musicales · Freeze dance · ${k+1}/${rounds}</div><div class="big">🕺💃</div><h1>Dansez !</h1><div class="en">Dance!</div>`,'sd'+G.i+'-'+k);musicStart();
+  later(freeze,5000+Math.random()*6000)};
+ const freeze=()=>{musicStop();buzz();show(`<div class="tag">Statues musicales · ${k+1}/${rounds}</div><div class="big">🧊</div><h1>STATUE !</h1><div class="en">FREEZE! Who moved? 👀</div>`,'sf'+G.i+'-'+k);say('Statue !');
+  k++;later(()=>{if(k<rounds)dance();else statuesEnd()},3500)};
+ dance()}
+function statuesEnd(){clearTimers();G.phase='done';addStars(2);
+ show(`<div class="tag">Fini ! · Done!</div><div class="mid">🧊🏆</div><h2>Quelles belles statues !</h2><div class="stars-earned">⭐⭐</div>
+  <div class="row"><button class="btn" data-go="next">Suivant → <small>Next</small></button></div>`,'sx'+G.i);say('Quelles belles statues ! Deux étoiles !')}
+
+// --- finale
+function finale(){clearTimers();G.phase='end';const s=G.stars;
+ show(`<div class="tag">Le Défi des Étoiles</div><h1>Bravo l'équipe !</h1><div class="en">Well done, team!</div>
+ <div class="mid">🏆</div><h2>${s} ⭐ sur ${MAXSTARS}</h2>
+ <div class="who">${s>=MAXSTARS-2?'Champions des étoiles ! 🌟':s>=MAXSTARS/2?'Super équipe ! 🎉':'On a bien rigolé ! 😄'}</div>
+ <div class="en">Gros câlin d'équipe ! · Team hug!</div>
+ <div class="row"><button class="btn" data-go="restart">↺ Rejouer <small>Play again (new cards)</small></button></div>`,'fin');
+ rain(40,'⭐');ding();say("Bravo l'équipe ! Vous avez gagné "+s+" étoiles ! Gros câlin d'équipe !")}
+
+
+// ---------- flow
+function next(){clearTimers();if(G.phase==='end'){return}
+ G.i++;if(G.i>=PLAN.length){finale();return}roundIntro()}
+function start(){clearTimers();const r=PLAN[G.i];if(r.startsWith('mime'))mimeCard();else if(r==='hunt')huntGo();else if(r==='simon')simonGo();else statuesGo()}
+function back(){clearTimers();if(G.phase==='intro')return;if(G.phase==='round-intro'){G.i=Math.max(-1,G.i-1);if(G.i<0){G.phase='intro';intro()}else{roundIntro()}}else{roundIntro()}}
+function restart(){clearTimers();newGame();setStars(0);lastKey='';intro()}
+
+function primary(){ // Space / → : the main button on screen
+ const b=stage.querySelector('[data-go]');if(b)b.click();else if(G.phase==='simon'||G.phase==='statues'){/* auto rounds: skip ahead */const r=PLAN[G.i];r==='simon'?simonEnd():statuesEnd()}}
+
+stage.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;ac();wake();const g=b.dataset.go;
+ if(g==='next')next();else if(g==='start')start();else if(g==='hide')mimeGo();else if(g==='restart')restart();
+ else if(g==='found'){G.phase==='hunt'?huntEnd(true):mimeReveal(true)}else if(g==='nope'){G.phase==='hunt'?huntEnd(false):mimeReveal(false)}});
+document.addEventListener('keydown',e=>{if(e.key===' '||e.key==='ArrowRight'||e.key==='Enter'){e.preventDefault();ac();primary()}else if(e.key==='ArrowLeft')back();else if(e.key==='f'||e.key==='F')fs()});
+function fs(){const d=document;if(!d.fullscreenElement)(d.documentElement.requestFullscreen||d.documentElement.webkitRequestFullscreen||(()=>{})).call(d.documentElement);else (d.exitFullscreen||d.webkitExitFullscreen).call(d)}
+$('fs').onclick=fs;$('restart').onclick=()=>{if(G.phase==='intro'||confirmRestart())restart()};
+let armed=0;function confirmRestart(){const b=$('restart');if(Date.now()-armed<4000){b.textContent='↺ Recommencer';return true}armed=Date.now();b.textContent='Encore pour confirmer';setTimeout(()=>b.textContent='↺ Recommencer',4000);return false}
+$('snd').onclick=()=>{voiceOn=!voiceOn;$('snd').textContent=voiceOn?'🔊 Voix':'🔇 Voix';if(!voiceOn&&'speechSynthesis' in window)speechSynthesis.cancel()};
+let wl=null;async function wake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
+
+setStars(0);intro();
+window.__G=()=>G;
+})();
+</script>
+</body>
+</html>
