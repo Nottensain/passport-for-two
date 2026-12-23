@@ -67,9 +67,10 @@ function build(plan) {
   out.push({ k: 'final', r: ROUNDS.length - 1 });
   return out;
 }
-const TIMED = { mc: 35, tf: 25, num: 45, mynum: 45, mytrue: 30, likely: 30, star: 35, sync: 30, quip: 100, wager: 40, twist: 30, act: 60 };
+// generous: people read in a second language, and a question ends as soon as everyone has answered
+const TIMED = { mc: 50, tf: 40, num: 60, mynum: 60, mytrue: 45, likely: 45, star: 50, sync: 45, quip: 150, wager: 60, twist: 45, act: 60 };
 const ANSWER = ['mc', 'tf', 'num', 'mynum', 'mytrue', 'likely', 'star', 'sync', 'quip', 'wager', 'twist'];
-const VOTE_SECS = 45;
+const VOTE_SECS = 60;
 
 // ---------- words ----------
 const T = {
@@ -95,7 +96,7 @@ const T = {
   best: X('Which is the funniest?', 'Melyik a legviccesebb?', 'Laquelle est la plus drôle ?'), votes: X('Votes for you: {n}', 'Rád szavaztak: {n}', 'Voix pour toi : {n}'), notown: X('(You cannot vote for your own.)', '(A sajátodra nem szavazhatsz.)', '(Pas pour la tienne !)'),
   youact: X('You act!', 'Te mutogatsz!', 'C’est à toi de mimer !'), actnow: X('No talking, no sounds. Start when everyone is ready.', 'Beszélni és hangot adni tilos. Indítsd, ha mindenki kész.', 'Ni mots, ni sons. Lance quand tout le monde est prêt.'), startt: X('Start {n} seconds', 'Indítás: {n} mp', 'Lancer {n} secondes'),
   shout: X('Shout your guesses!', 'Kiabáld be a tipped!', 'Crie tes réponses !'), acts: X('{A} acts', '{A} mutogat', '{A} mime'), whogot: X('Who guessed it?', 'Ki találta ki?', 'Qui a trouvé ?'), pass: X('Pass', 'Passz', 'Passer'), guessed: X('Guessed: {n}', 'Kitalálva: {n}', 'Trouvés : {n}'),
-  pickl: X('Which language is hard for you?', 'Melyik nyelv nehéz neked?', 'Quelle langue est difficile pour toi ?'), pickls: X('No cheating with your mother tongue.', 'Anyanyelvvel csalni tilos.', 'On ne triche pas avec sa langue maternelle.'), sayit: X('Say it out loud, twice!', 'Mondd ki hangosan, kétszer!', 'Dis-le à voix haute, deux fois !'), done: X('Done: let them judge', 'Kész: jöhet a pontozás', 'Fini : au jury'),
+  pickl: X('Which language is hard for you?', 'Melyik nyelv nehéz neked?', 'Quelle langue est difficile pour toi ?'), pickls: X('No cheating with your mother tongue.', 'Anyanyelvvel csalni tilos.', 'On ne triche pas avec sa langue maternelle.'), sayit: X('Say it out loud, twice!', 'Mondd ki hangosan, kétszer!', 'Dis-le à voix haute, deux fois !'), hear: X('Hear it first', 'Hallgasd meg előbb', 'Écouter d’abord'), done: X('Done: let them judge', 'Kész: jöhet a pontozás', 'Fini : au jury'),
   choosing: X('{A} is choosing a language', '{A} nyelvet választ', '{A} choisit une langue'), listen: X('Listen carefully. You will judge.', 'Figyelj jól, te fogsz pontozni!', 'Écoute bien, tu vas juger.'), judge: X('How was {A}?', 'Milyen volt? {A}', 'Alors, {A} ?'),
   s1: X('Oh dear', 'Jaj', 'Aïe'), s2: X('Not bad', 'Nem rossz', 'Pas mal'), s3: X('Perfect!', 'Tökéletes!', 'Parfait !'), stars: X('{n} stars', '{n} csillag', '{n} étoiles'),
   bet: X('How much do you bet?', 'Mennyit teszel fel?', 'Combien tu mises ?'), betcat: X('Topic: {c}', 'Téma: {c}', 'Thème : {c}'), allin: X('Everything: {n}', 'Mindent: {n}', 'Tout : {n}'), points: X('{n} points', '{n} pont', '{n} points'), youbet: X('You bet {n}', 'A téted: {n}', 'Ta mise : {n}'), wonbet: X('You won the bet!', 'Megnyerted a fogadást!', 'Pari gagné !'), lostbet: X('Bet lost', 'Elvesztetted a fogadást', 'Pari perdu'), finish: X('Finish your glass! 🥂', 'Ürítsd ki a poharad! 🥂', 'Finis ton verre ! 🥂'),
@@ -135,6 +136,7 @@ function renderPanel(v, el, send) {
   if (v.kicker) body += `<p class="kicker">${esc(v.kicker)}</p>`;
   if (v.title) body += `<h2>${esc(v.title)}</h2>`;
   if (v.big) body += `<div class="ph-big">${esc(v.big)}</div>`;
+  if (v.say && voiceFor(v.say.l)) body += `<button class="ghost hear" data-say>🔊 ${esc(v.say.lab)}</button>`;
   if (v.text) body += `<p class="ph-text">${esc(v.text)}</p>`;
   if (v.q) body += `<p class="ph-q">${esc(v.q)}</p>`;
   if (v.timerLeft > 0) body += `<div class="ph-timer"><i style="--d:${v.timerLeft}ms;--p:${(v.timerLeft / v.timerTotal).toFixed(3)}"></i><span></span></div>`;
@@ -151,6 +153,7 @@ function renderPanel(v, el, send) {
   el.onclick = e => {
     const wl = e.target.closest('[data-wl]');
     if (wl) { el.querySelectorAll('[data-wl]').forEach(x => x.classList.toggle('sel', x === wl)); return; }
+    if (e.target.closest('[data-say]')) return sayIt(v.say);
     if (e.target.closest('[data-lang]')) return send({ t: 'lang', l: LANGS[(LANGS.indexOf(v.lang) + 1) % 3] });
     const o = e.target.closest('[data-o]'), b = e.target.closest('[data-b]');
     if (o && !o.disabled) { el.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('sel', x === o)); send({ t: 'ans', id: v.id, sec: v.sec, val: +o.dataset.o }); }
@@ -182,6 +185,16 @@ function renderPanel(v, el, send) {
     const w = f.querySelector('[data-wl].sel');
     send({ t: 'ans', id: v.id, sec: v.sec, val, wl: w ? w.dataset.wl : undefined });
   };
+}
+// the phone's own voice reads the tongue twister; without a voice for that language there is no button
+const voiceFor = l => { try { return speechSynthesis.getVoices().find(x => x.lang.toLowerCase().startsWith(l)); } catch { return null; } };
+voiceFor('hu'); // some browsers only start loading their voices when asked
+function sayIt(s) {
+  try {
+    const u = new SpeechSynthesisUtterance(s.text), vo = voiceFor(s.l);
+    u.voice = vo; u.lang = vo.lang; u.rate = .8;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch {}
 }
 function parseNum(s) {
   s = String(s).toLowerCase().replace(/[\s'’]/g, '');
@@ -569,6 +582,7 @@ function host() {
   function go(d) {
     clearTimeout(armT); clearTimeout(revealT);
     document.querySelectorAll('.floaty').forEach(e => e.remove());
+    parts = []; // confetti stays with its own screen
     for (let guard = 0; guard < 60; guard++) {
       S.i = Math.max(0, Math.min(STEPS.length - 1, S.i + d));
       if (d < 0) { // going back also takes back the points and sips of that step
@@ -758,7 +772,8 @@ function host() {
   function act(a, seat) {
     const st = step(), A = res();
     const boss = seat === undefined || seat === S.cap;
-    if (a === 'next') return boss ? tvNext() : undefined;
+    // a double tap on Continue must not jump over the next screen
+    if (a === 'next') return boss && (seat === undefined || Date.now() - shownAt > 1200) ? tvNext() : undefined;
     if (st.k === 'lobby' && seat) {
       if (a === 'swapn' && S.sec[seat].n.v === undefined) S.sec[seat].n.q = freeQ('n', S.sec[seat].n.q);
       if (a === 'swapt' && S.sec[seat].t.v === undefined) S.sec[seat].t.q = freeQ('t', S.sec[seat].t.q);
@@ -884,7 +899,7 @@ function host() {
       case 'twist': {
         const mine = seat === w, tw = res().l && DATA.twist[res().l][res().n];
         if (ph === 'ready') return mine ? { ...V, kicker: q(rd.title), title: t('pickl'), text: t('pickls'), btns: ['hu', 'en', 'fr'].map(x => ({ label: LNAME[x], a: 'tw:' + x })), buzz: 1 } : { ...V, title: t('choosing', { A: who(w) }), text: t('eyes') };
-        if (ph === 'say') return mine ? { ...V, kicker: t('sayit'), big: tw[0], text: '= ' + q(tw[1]), btns: [{ label: t('done'), a: 'done' }] } : { ...V, title: t('listen'), big: tw[0], text: '= ' + q(tw[1]) };
+        if (ph === 'say') return mine ? { ...V, kicker: t('sayit'), big: tw[0], say: { text: tw[0], l: res().l, lab: t('hear') }, text: '= ' + q(tw[1]), btns: [{ label: t('done'), a: 'done' }] } : { ...V, title: t('listen'), big: tw[0], text: '= ' + q(tw[1]) };
         if (ph === 'reveal') return { ...V, title: mine ? t('stars', { n: fmt(res().avg || 0, l) }) : t('stars', { n: fmt(res().avg || 0, l) }), text: mine || S.sip.includes(seat) ? gained() : '', ...cont() };
         if (mine) return { ...V, title: t('poker'), text: t('waitothers'), ...timer };
         return pick({ opts: ['⭐ ' + t('s1'), '⭐⭐ ' + t('s2'), '⭐⭐⭐ ' + t('s3')], plain: 1 }, { kicker: t('vote'), title: t('judge', { A: nm(w) }) });
@@ -1078,7 +1093,7 @@ function host() {
     return 'Next · Tovább';
   };
 
-  let lastKey = null, lastHtml = null, lastHud = '', tickT;
+  let lastKey = null, lastHtml = null, lastHud = '', tickT, shownAt = 0;
   function renderTV() {
     const st = step(), rd = round(st);
     theme(document.body, rd ? rd.col : LOBBY_COL);
@@ -1091,7 +1106,7 @@ function host() {
     const key = S.i + '|' + S.phase;
     if (!(key === lastKey && cmp === lastHtml)) {
       sg.className = `k-${st.k} ph-${S.phase}` + (key === lastKey ? ' still' : '');
-      if (key !== lastKey) sg.scrollTop = 0;
+      if (key !== lastKey) { sg.scrollTop = 0; shownAt = Date.now(); }
       lastKey = key; lastHtml = cmp;
       sg.innerHTML = html;
       requestAnimationFrame(() => document.querySelectorAll('.tbar').forEach(b => b.classList.add('run')));
@@ -1139,7 +1154,7 @@ function host() {
   addEventListener('keydown', e => {
     const ov = $('#overlay');
     if (!ov.hidden) { if (e.key === 'Escape') { delete ov.dataset.keep; closeOverlay(); } return; }
-    if (['ArrowRight', ' ', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); if (step().k === 'lobby') TR.init(usedLangs()); tvNext(); }
+    if (['ArrowRight', ' ', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); if (e.repeat) return; if (step().k === 'lobby') TR.init(usedLangs()); tvNext(); }
     if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
     if (e.key === 'f' || e.key === 'F') fs();
   });

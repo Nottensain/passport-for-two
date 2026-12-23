@@ -13,7 +13,7 @@ p{margin:.4em 0}
 .bi>.hu,.key .hu{color:var(--hu)}
 .kicker{font-weight:700;color:var(--c2);font-size:.85em;margin:0 0 .6em}
 .kicker>span{display:inline}.kicker>.hu::before{content:'·';margin:0 .5em;color:#fff}
-.small{opacity:.75;font-size:.8em}
+.small{opacity:.85;font-size:.9em}
 .row{display:flex;flex-wrap:wrap;gap:.6em;align-items:center;margin-top:.9em}
 .mega{font-size:4.6em;line-height:1.02;color:var(--c2);margin:0 0 .25em}
 .mega.two{font-size:3.6em}.mega .en{color:#fff}
@@ -95,8 +95,9 @@ body.noboard #board{display:none}
 .chip{background:rgba(255,255,255,.1);color:#fff;padding:.35em .9em;border-radius:.7em;font-size:.85em;font-weight:500}
 .chip.on{background:var(--c2);color:#1a0d10;font-weight:700}
 .sip{display:flex;align-items:center;gap:.8em;margin-top:.9em;padding:.5em 1em;border-radius:.8em;background:color-mix(in srgb,var(--c3) 35%,#000);width:fit-content;max-width:100%}
-.sip .g{font-size:1.8em}.sip b{font-size:1.2em}.sip .bi{font-size:.95em}
-.fact{margin-top:.8em;max-width:48em;opacity:.95}
+.sip .g{font-size:1.8em}.sip b{font-size:1.2em}.sip .bi{font-size:1.05em}
+.hear{width:100%;padding:.9em;margin:.2em 0 .6em}
+.fact{margin-top:.8em;max-width:44em;font-size:1.15em}
 .bigans{font:400 3.6em/1.1 var(--disp);color:var(--c2);margin:.1em 0}
 .bigans .bi{display:flex;gap:.7em;align-items:baseline}.bigans .bi>.hu{font-size:.6em}
 .guesses{list-style:none;padding:0;margin:.4em 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4em .8em}
@@ -135,7 +136,7 @@ body.noboard #board{display:none}
 @keyframes up{to{transform:translateY(-60vh);opacity:0}}
 
 /* ---------- PHONE ---------- */
-body.phone{overflow:auto;font-size:17px;height:auto;min-height:100%}
+body.phone{overflow:auto;font-size:19px;height:auto;min-height:100%}
 body.phone #stage{display:block;padding:0 0 8em;min-height:100vh}
 .ph-top{position:sticky;top:0;display:flex;align-items:center;gap:.8em;padding:.5em 1em;background:rgba(0,0,0,.55);font-weight:700;font-size:.95em;z-index:2}
 .ph-me{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -170,8 +171,8 @@ body.phone #stage{display:block;padding:0 0 8em;min-height:100vh}
 .emos{display:grid;grid-template-columns:repeat(6,1fr);gap:.4em}
 .emos button{font-size:1.5em;padding:.35em 0;background:rgba(255,255,255,.08)}.emos button.sel{background:var(--c2)}
 #status{position:fixed;left:0;right:0;bottom:3.9em;pointer-events:none;text-align:center;font-size:.8em;padding:.2em;background:#a33}
-#status:empty{display:none}#status.ok{background:transparent;opacity:.6}
+#status:empty,#status.ok{display:none}
 #react{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-around;padding:.3em .6em calc(.3em + env(safe-area-inset-bottom));background:rgba(0,0,0,.75)}
 #react button{background:none;font-size:1.5em;padding:.2em .45em}
-#rename{display:block;margin:-11em auto 9em;font-size:.75em;background:none;color:rgba(255,255,255,.7);position:relative}
+#rename{display:block;margin:-10.5em auto 8.5em;font-size:.75em;background:none;color:rgba(255,255,255,.7);position:relative}
 @media (prefers-reduced-motion:reduce){#stage>div,.floaty{animation-duration:.01s!important}}
