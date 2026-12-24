@@ -15,7 +15,12 @@ const store = {
 const MAXP = 6;
 const LANGS = ['en', 'hu', 'fr'];
 const LNAME = { en: 'English', hu: 'Magyar', fr: 'Français' };
+const BIG = 5; // from five players on, each round asks fewer questions so the evening stays about as long
+// Christmas dress and Christmas questions, from December until Epiphany (?xmas=0 or 1 forces it)
+const XMAS = Q.has('xmas') ? Q.get('xmas') !== '0' : (d => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() < 7))(new Date());
 const EMOJIS = ['🌶️', '🌻', '🎻', '🐎', '🍇', '🦊', '🎬', '🍒', '🦆', '👑', '🧀', '🦉'];
+const XEMOJIS = ['🎅', '🎄', '⛄', '🦌', '🎁', '🔔', '⭐', '🧦', '🍪', '🐻‍❄️', '👑', '🦉'];
+const SIGNS = XMAS ? XEMOJIS : EMOJIS;
 const SHAPES = ['▲', '◆', '●', '■'];
 
 // ---------- content ----------
@@ -26,20 +31,25 @@ const same = s => ({ en: s, hu: s, fr: s });
 const fill = (o, m) => { const r = {}; for (const l of LANGS) r[l] = String(o[l] ?? o.en).replace(/\{(\w+)\}/g, (_, k) => { const v = m[k]; return v === undefined ? '' : typeof v === 'object' ? v[l] : v; }); return r; };
 function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // pick this game's questions, favouring those this TV has shown least
-function drawPlan(star) {
+function drawPlan(star, guest, big) {
   const seen = store.get('seen') || {}, plan = {}, groups = new Set();
-  const least = ids => shuffle(ids).sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0));
+  // Christmas ones come first among the equally fresh, but only in season
+  const least = ids => shuffle(ids).filter(x => XMAS || !x.x).sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0) || (b.x || 0) - (a.x || 0));
   for (const r of ROUNDS) {
     if (r.pick) {
+      const want = big && r.small ? r.small : r.pick;
       const got = [], cnt = {}; let hu = 0;
-      for (const x of least(r.steps.map((s, i) => ({ i, id: r.id + ':' + i, s })))) {
-        if (got.length >= r.pick) break;
+      for (const x of least(r.steps.map((s, i) => ({ i, id: r.id + ':' + i, s, x: s.x })))) {
+        if (got.length >= want) break;
         const s = x.s;
         if (s.star && !star) continue;
+        // a taste of Christmas, not the whole round
+        if (s.x && r.pick > 1 && (cnt.x || 0) >= Math.ceil(want / 2)) continue;
         if (s.g && groups.has(s.g)) continue;
-        if (r.mix && (cnt[s.k] || 0) >= r.mix[s.k]) continue;
+        if (r.mix && (cnt[s.k] || 0) >= Math.min(r.mix[s.k], Math.ceil(want / 2))) continue;
         if (r.huMax && s.src === 'hu' && hu >= r.huMax) continue;
         got.push(x.i); cnt[s.k] = (cnt[s.k] || 0) + 1;
+        if (s.x) cnt.x = (cnt.x || 0) + 1;
         if (s.g) groups.add(s.g);
         if (s.src === 'hu') hu++;
       }
@@ -48,7 +58,7 @@ function drawPlan(star) {
       plan[r.id] = order.map(i => ({ i, p: Array.isArray(r.steps[i].opts) && r.steps[i].a !== undefined ? shuffle(r.steps[i].opts.map((_, j) => j)) : null }));
     }
     if (r.items) {
-      const ids = least(r.items.map((_, i) => ({ i, id: r.id + ':it:' + i }))).slice(0, r.per * MAXP).map(x => x.i);
+      const ids = shuffle(least(r.items.map((o, i) => ({ i, id: r.id + ':it:' + i, x: o.x }))).slice(0, r.per * MAXP).map(x => x.i));
       plan[r.id + ':items'] = Array.from({ length: MAXP }, (_, j) => ids.slice(j * r.per, (j + 1) * r.per));
     }
   }
@@ -68,8 +78,8 @@ function build(plan) {
   return out;
 }
 // generous: people read in a second language, and a question ends as soon as everyone has answered
-const TIMED = { mc: 50, tf: 40, num: 60, mynum: 60, mytrue: 45, likely: 45, star: 50, sync: 45, quip: 150, wager: 60, twist: 45, act: 60 };
-const ANSWER = ['mc', 'tf', 'num', 'mynum', 'mytrue', 'likely', 'star', 'sync', 'quip', 'wager', 'twist'];
+const TIMED = { mc: 50, tf: 40, num: 60, mynum: 60, mytrue: 45, likely: 45, star: 50, oracle: 50, sync: 45, quip: 150, wager: 60, twist: 45, act: 60 };
+const ANSWER = ['oracle', 'mc', 'tf', 'num', 'mynum', 'mytrue', 'likely', 'star', 'sync', 'quip', 'wager', 'twist'];
 const VOTE_SECS = 60;
 
 // ---------- words ----------
@@ -104,6 +114,7 @@ const T = {
   secret1: X('Secret 1 of 2: a number', '1. titok a 2-ből: egy szám', 'Secret 1 sur 2 : un chiffre'), secret2: X('Secret 2 of 2: is this true about you?', '2. titok a 2-ből: igaz ez rád?', 'Secret 2 sur 2 : est-ce vrai pour toi ?'), secretn: X('Be honest. Nobody sees it yet; later they will guess.', 'Légy őszinte! Most még senki sem látja, később tippelni fognak.', 'Sois honnête. Personne ne le voit encore ; ils devineront plus tard.'), swap: X('Give me another one', 'Kérek másikat', 'Une autre question'),
   youin: X("You're in, {A}!", 'Bent vagy, {A}!', 'Tu y es, {A} !'), fillg: X('Fill your glass while the others join.', 'Tölts magadnak, amíg a többiek csatlakoznak.', 'Remplis ton verre en attendant les autres.'), waitcap: X('Waiting for the captain to start.', 'A kapitány indítja a játékot.', 'Le capitaine va lancer la partie.'), writing: X('(answering…)', '(válaszol…)', '(répond…)'),
   welcome: X('Welcome!', 'Isten hozott!', 'Bienvenue !'), stand: X('Look at the TV: who is winning?', 'Nézd a tévét: ki vezet?', 'Regarde la télé : qui gagne ?'), lastsip: X('Last place: take a sip! 🥂', 'Utolsó hely: egy korty! 🥂', 'Dernière place : une gorgée ! 🥂'),
+  oguess: X('What will {G} say?', 'Mit fog mondani? ({G})', 'Que va dire {G} ?'), truthk: X('Captain', 'Kapitány', 'Capitaine'), truth: X('What did {G} say? Tap it.', '{G} mit mondott? Nyomd meg!', 'Qu’a dit {G} ? Tape la réponse.'), truthn: X('Ask first, then tap the true answer. Everyone sees it on the TV.', 'Előbb kérdezzétek meg, aztán nyomd meg az igaz választ. A tévén mindenki látja.', 'Posez la question, puis tape la vraie réponse. Tout le monde la verra à la télé.'), truthw: X('Listen to {G}!', 'Most figyeljetek! {G} válaszol.', 'Écoutez {G} !'), ypick: X('Your guess: {a}', 'A tipped: {a}', 'Ton choix : {a}'), again: X('Play the song again', 'Még egyszer a dalt', 'Réécouter la chanson'),
   nothing: X('nothing', 'semmi', 'rien'),
 };
 const PL = { // words the phone needs before the TV answers
@@ -127,8 +138,28 @@ function tone(freqs, dur = .18, type = 'sine', gap = .09, vol = .16) {
 const sfx = {
   ding: () => tone([660, 880, 1320]), buzz: () => tone([220, 180], .25, 'square', .12, .08), tick: () => tone([1000], .05, 'square', .09, .05),
   join: () => tone([523, 784], .15, 'triangle'), clink: () => tone([2093, 2637, 3136], .5, 'sine', .05, .1),
-  intro: () => tone([440, 523, 494, 440, 415, 440], .22, 'triangle', .13), end: () => tone([523, 659, 784, 1047, 1319], .35, 'triangle', .14),
+  intro: () => XMAS ? tone([659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659], .3, 'triangle', .15) : tone([440, 523, 494, 440, 415, 440], .22, 'triangle', .13), end: () => tone([523, 659, 784, 1047, 1319], .35, 'triangle', .14),
 };
+
+// a carol from sheet music: [semitones above middle C, beats]
+let tuneO = [];
+function stopTune() { tuneO.forEach(o => { try { o.stop(); } catch {} }); tuneO = []; }
+function playTune(tn) {
+  stopTune();
+  if (!AC || AC.state !== 'running') return false;
+  let t = AC.currentTime + .25;
+  for (const [n, b] of tn.n) {
+    const d = b * 60 / tn.bpm, f = 523.25 * 2 ** (n / 12);
+    for (const [m, vol] of [[1, .16], [2, .06], [4, .025]]) { // a music box
+      const o = AC.createOscillator(), g = AC.createGain(), len = Math.max(.5, d * 1.3);
+      o.frequency.value = f * m;
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + len / Math.sqrt(m));
+      o.connect(g).connect(AC.destination); o.start(t); o.stop(t + len + .05); tuneO.push(o);
+    }
+    t += d;
+  }
+  return true;
+}
 
 // ---------- phone screen (also used for answering on the TV) ----------
 function renderPanel(v, el, send) {
@@ -149,6 +180,8 @@ function renderPanel(v, el, send) {
   const sig = JSON.stringify({ ...v, timerLeft: 0 });
   if (el._sig === sig && el.querySelector('.ph-body')) return;
   el._sig = sig;
+  // a finger still busy with the last screen must not decide this one
+  const heldTill = v.hold ? Date.now() + 900 : 0;
   el.innerHTML = `<div class="ph-top"><span class="ph-me">${esc(v.emo)} ${esc(v.me)}</span><span>${v.rank ? `${v.rank}. · ` : ''}${v.score}</span><button class="lg" data-lang title="Language / Nyelv / Langue">🌐 ${v.lang.toUpperCase()}</button></div><div class="ph-body">${body}</div>`;
   el.onclick = e => {
     const wl = e.target.closest('[data-wl]');
@@ -156,7 +189,7 @@ function renderPanel(v, el, send) {
     if (e.target.closest('[data-say]')) return sayIt(v.say);
     if (e.target.closest('[data-lang]')) return send({ t: 'lang', l: LANGS[(LANGS.indexOf(v.lang) + 1) % 3] });
     const o = e.target.closest('[data-o]'), b = e.target.closest('[data-b]');
-    if (o && !o.disabled) { el.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('sel', x === o)); send({ t: 'ans', id: v.id, sec: v.sec, val: +o.dataset.o }); }
+    if (o && !o.disabled && Date.now() > heldTill) { el.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('sel', x === o)); send({ t: 'ans', id: v.id, sec: v.sec, val: +o.dataset.o }); }
     if (b) { b.disabled = true; setTimeout(() => { b.disabled = false; }, 600); send({ t: 'act', id: v.id, a: v.btns[+b.dataset.b].a }); }
   };
   clearInterval(el._t);
@@ -262,8 +295,11 @@ async function keepAwake() {
 addEventListener('pointerdown', keepAwake, true);
 document.addEventListener('visibilitychange', keepAwake);
 
+// in season the rounds take turns in fir green, burgundy and winter night, all with gold
+const XCOL = [['#3a0d14', '#ffd98a', '#e8283c'], ['#0d2a1b', '#ffd166', '#ff5a5f'], ['#0f1b38', '#ffe08a', '#7cc4ff']];
+const colOf = (rd, ri) => XMAS ? XCOL[ri % 3] : rd.col;
 function theme(el, col) { ['--c1', '--c2', '--c3'].forEach((k, i) => el.style.setProperty(k, col[i])); }
-const LOBBY_COL = ['#1d0f14', '#ffd166', '#ff4d5e'];
+const LOBBY_COL = XMAS ? ['#0d2a1b', '#ffd166', '#ff5a5f'] : ['#1d0f14', '#ffd166', '#ff4d5e'];
 
 // embroidered flowers in the spirit of Hungarian folk needlework, drawn from code
 function flower(x, y, r, a, b, c) {
@@ -280,11 +316,41 @@ function garland() {
   return `<svg viewBox="0 0 180 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`;
 }
 
+// the same needlework, dressed for Christmas: a fir garland with baubles, candles, hearts and lights
+function xgarland() {
+  const R = '#e8283c', P = '#ff7fa6', Y = '#ffc93c', G = '#2f9e5a', L = '#4fb56b', B = '#3b7de0', W = '#fff8ea';
+  const x = y => 90 + 34 * Math.sin(y / 95);
+  let s = '';
+  for (let y = -20; y < 1020; y += 13) for (const d of [-1, 1]) s += `<path d="M${x(y).toFixed(1)} ${y}q${d * 26} ${4 + (y % 3) * 2} ${d * (44 + (y * 7) % 15)} ${30 + (y % 5) * 2}" fill="none" stroke="${(y / 13 | 0) % 2 ? G : L}" stroke-width="5" stroke-linecap="round"/>`;
+  const bauble = (y, dx, r, a, b) => { const X = x(y) + dx; return `<g transform="translate(${X.toFixed(1)} ${y})"><rect x="-5" y="${-r - 7}" width="10" height="9" rx="2" fill="${Y}"/><circle r="${r}" fill="${a}"/><path d="M${-r} 0Q0 ${r * .5} ${r} 0" fill="none" stroke="${b}" stroke-width="4"/><circle cx="${-r * .35}" cy="${-r * .4}" r="${r * .17}" fill="#fff" opacity=".7"/></g>`; };
+  s += flower(x(90), 90, 44, R, P, Y) + bauble(205, -28, 25, B, W) + bauble(265, 30, 21, R, Y) + flower(x(375), 375, 38, W, Y, R) + bauble(480, 28, 26, Y, R) + bauble(545, -30, 21, P, W) + flower(x(650), 650, 44, R, P, Y) + bauble(755, -26, 25, L, Y) + bauble(815, 30, 22, R, W) + flower(x(920), 920, 40, W, Y, R);
+  s += heart(x(160) + 44, 165, .62, R, Y) + heart(x(425) - 46, 435, .62, R, W) + heart(x(705) + 44, 712, .62, Y, R);
+  for (let i = 0; i < 22; i++) { const y = 20 + i * 46; s += `<circle class="lt l${i % 4}" cx="${(x(y) + (i % 2 ? 40 : -40)).toFixed(1)}" cy="${y}" r="5.5" fill="${[Y, '#ff6b6b', '#8fd0ff', W][i % 4]}"/>`; }
+  return `<svg viewBox="0 0 180 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`;
+}
+// quiet snow behind the questions
+function snowfall() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas'); c.id = 'snow'; document.body.prepend(c);
+  const g = c.getContext('2d'); let F = [], last = 0;
+  const size = () => { c.width = innerWidth; c.height = innerHeight; F = Array.from({ length: 70 }, () => ({ x: Math.random() * c.width, y: Math.random() * c.height, r: 1 + Math.random() * 3, v: 12 + Math.random() * 28, p: Math.random() * 6 })); };
+  size(); addEventListener('resize', size);
+  const f = t => {
+    requestAnimationFrame(f);
+    if (t - last < 33) return;
+    const dt = Math.min(.1, (t - last) / 1000); last = t;
+    g.clearRect(0, 0, c.width, c.height); g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath();
+    for (const o of F) { o.y += o.v * dt; o.p += dt; if (o.y > c.height + 5) { o.y = -5; o.x = Math.random() * c.width; } const x = o.x + Math.sin(o.p) * 9; g.moveTo(x + o.r, o.y); g.arc(x, o.y, o.r, 0, 7); }
+    g.fill();
+  };
+  requestAnimationFrame(f);
+}
+
 // =====================================================================
 // PHONE
 // =====================================================================
 function phone() {
-  document.body.className = 'phone';
+  document.body.className = XMAS ? 'phone xmas' : 'phone';
   ['#hud', '#board', '#folk'].forEach(s => $(s) && $(s).remove());
   theme(document.body, LOBBY_COL);
   const root = $('#stage');
@@ -292,6 +358,7 @@ function phone() {
   let cid = store.get('cid');
   if (!cid) { cid = Math.random().toString(36).slice(2); store.set('cid', cid); }
   let name = store.get('name') || '', emo = store.get('emo') || '';
+  if (!SIGNS.includes(emo)) emo = '';
   let lang = store.get('lang');
   if (!LANGS.includes(lang)) { const n = (navigator.language || 'en').slice(0, 2); lang = LANGS.includes(n) ? n : 'en'; }
   let peer, conn, lastId = null, retrying = false, mode = null, R = null, fbT, pingT, gotView = false, st = ['', false];
@@ -304,7 +371,7 @@ function phone() {
     const draft = $('#nm') ? $('#nm').value : name;
     root.innerHTML = `<div class="ph-body join"><div class="langs">${LANGS.map(l => `<button type="button" data-l="${l}" class="${l === lang ? 'sel' : ''}">${LNAME[l]}</button>`).join('')}</div><h2>${esc(P('who'))}</h2>
       <form class="ph-form"><input id="nm" maxlength="14" autocomplete="off" value="${esc(draft)}" placeholder="${esc(P('name'))}">
-      <p class="ph-text">${esc(P('av'))}</p><div class="emos">${EMOJIS.map(e => `<button type="button" class="${e === emo ? 'sel' : ''}" data-e="${e}">${e}</button>`).join('')}</div>
+      <p class="ph-text">${esc(P('av'))}</p><div class="emos">${SIGNS.map(e => `<button type="button" class="${e === emo ? 'sel' : ''}" data-e="${e}">${e}</button>`).join('')}</div>
       <button class="go">${esc(P('join'))}</button></form></div>`;
     root.querySelector('.langs').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; lang = b.dataset.l; store.set('lang', lang); document.documentElement.lang = lang; ask(); };
     root.querySelector('.emos').onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; emo = b.dataset.e; root.querySelectorAll('[data-e]').forEach(x => x.classList.toggle('sel', x === b)); };
@@ -312,7 +379,7 @@ function phone() {
       e.preventDefault();
       name = $('#nm').value.trim();
       if (!name) { $('#nm').focus(); return; }
-      if (!emo) emo = EMOJIS[Math.random() * EMOJIS.length | 0];
+      if (!emo) emo = SIGNS[Math.random() * SIGNS.length | 0];
       store.set('name', name); store.set('emo', emo); store.set('lang', lang);
       start();
     };
@@ -404,7 +471,7 @@ function phone() {
   }
   const rb = document.createElement('div');
   rb.id = 'react';
-  rb.innerHTML = ['🥂', '😂', '❤️', '👏', '🌶️'].map(e => `<button aria-label="${e}">${e}</button>`).join('');
+  rb.innerHTML = ['🥂', '😂', '❤️', '👏', XMAS ? '🎅' : '🌶️'].map(e => `<button aria-label="${e}">${e}</button>`).join('');
   let lastR = 0;
   rb.onclick = e => {
     const b = e.target.closest('button'); if (!b || Date.now() - lastR < 250) return; lastR = Date.now();
@@ -462,19 +529,24 @@ const TR = {
 // =====================================================================
 function host() {
   document.body.className = 'tv';
-  $('#folk').innerHTML = garland();
+  $('#folk').innerHTML = XMAS ? xgarland() : garland();
+  if (XMAS) { document.body.classList.add('xmas'); snowfall(); }
   const mkRoom = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
   const mkKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => 'abcdefghijkmnopqrstuvwxyz2345678'[b % 32]).join('');
   let S = store.get('state');
   const blank = () => ({ i: 0, phase: 'ask', p: {}, order: [], ans: {}, res: {}, snap: {}, sec: {}, last: {}, sip: [], stats: {}, tw: [], cap: null, qStart: 0, qEnd: 0 });
-  // the guest of honour comes from the link (#star=Name) or the lobby button, and stays on this TV
-  const hashStar = new URLSearchParams(location.hash.slice(1)).get('star');
-  if (hashStar !== null) store.set('star', hashStar.trim().slice(0, 20));
-  const star = () => store.get('star') || '';
+  // the two guests come from the link (#star=Name&guest=Name) or the lobby button, and stay on this TV.
+  // star: the others answer about them. guest: sits in the room and gives the true answers.
+  const H = new URLSearchParams(location.hash.slice(1));
+  for (const k of ['star', 'guest']) if (H.get(k) !== null) store.set(k, H.get(k).trim().slice(0, 20));
+  const star = () => store.get('star') || '', guest = () => store.get('guest') || '';
   let STEPS;
-  const newPlan = () => { S.star = star(); S.plan = drawPlan(S.star); STEPS = build(S.plan); };
+  const crowd = () => S.order.filter(s => S.p[s]).length >= BIG;
+  const newPlan = () => { S.star = star(); S.guest = guest(); S.big6 = crowd(); S.xm = XMAS; S.plan = drawPlan(S.star, S.guest, S.big6); STEPS = build(S.plan); };
+  // names, number of players or the season changed since the questions were drawn
+  const stale = () => S.star !== star() || S.guest !== guest() || S.big6 !== crowd() || S.xm !== XMAS;
   const fresh = () => ({ v: DATA.version, room: (S && S.room) || mkRoom(), key: (S && S.key) || mkKey(), ...blank() });
-  if (!S || S.v !== DATA.version) { S = fresh(); newPlan(); } else if (S.i === 0 && S.star !== star()) newPlan(); else STEPS = build(S.plan);
+  if (!S || S.v !== DATA.version) { S = fresh(); newPlan(); } else if (S.i === 0 && stale()) newPlan(); else STEPS = build(S.plan);
   let peer, net = '…', tries = 0, toastT, armT, revealT, R = null, upT = 0;
   const conns = new Map();
 
@@ -493,8 +565,10 @@ function host() {
   const stat = s => (S.stats[s] = S.stats[s] || { right: 0, close: 0, fooled: 0, funny: 0, act: 0, sync: 0, star: 0 });
   const ranked = () => seats().slice().sort((a, b) => S.p[b].score - S.p[a].score || nm(a).localeCompare(nm(b)));
   const rankOf = s => ranked().findIndex(x => S.p[x].score === S.p[s].score) + 1;
-  const F = (o, m) => fill(o, { S: S.star, ...m });
-  const liveRounds = () => ROUNDS.map((r, i) => i).filter(i => !(ROUNDS[i].star && !S.star));
+  const F = (o, m) => fill(o, { S: S.star, G: S.guest, ...m });
+  const off = rd => (rd.star && !S.star) || (rd.gran && !S.guest) || (rd.xmas && !S.xm);
+  const actSecs = () => S.big6 ? 45 : TIMED.act;
+  const liveRounds = () => ROUNDS.map((r, i) => i).filter(i => !off(ROUNDS[i]));
 
   // ---- networking ----
   function openPeer() {
@@ -530,7 +604,7 @@ function host() {
       let n = String(d.name || 'Player').slice(0, 14).trim() || 'Player';
       const taken = x => seats().some(s => s !== seat && nm(s).toLowerCase() === x.toLowerCase());
       if (taken(n)) { let k = 2; while (taken(n + ' ' + k)) k++; n += ' ' + k; }
-      Object.assign(S.p[seat], { name: n, emo: EMOJIS.includes(d.emo) ? d.emo : S.p[seat].emo, lang: LANGS.includes(d.lang) ? d.lang : S.p[seat].lang });
+      Object.assign(S.p[seat], { name: n, emo: sign(seat, d.emo), lang: LANGS.includes(d.lang) ? d.lang : S.p[seat].lang });
       conns.set(c, seat);
       if (!S.sec[seat]) S.sec[seat] = { n: { q: freeQ('n') }, t: { q: freeQ('t') } };
       TR.init(usedLangs(), true);
@@ -539,13 +613,27 @@ function host() {
     const seat = conns.get(c);
     if (seat && S.p[seat]) handle(seat, d);
   }
+  // everyone gets a sign of their own: the first to pick one keeps it
+  function sign(seat, e) {
+    const used = seats().filter(s => s !== seat).map(em), cur = S.p[seat].emo;
+    if ([...EMOJIS, ...XEMOJIS].includes(e) && !used.includes(e)) return e;
+    if (cur !== '🙂') return cur;
+    return shuffle(SIGNS.filter(x => !used.includes(x)))[0] || cur;
+  }
   const POOL = { n: DATA.mynum, t: DATA.mytrue };
   function freeQ(k, not = -1) {
     const used = new Set(Object.values(S.sec).map(x => x[k].q));
-    let pool = POOL[k].map((_, i) => i).filter(i => !used.has(i) && i !== not);
-    if (!pool.length) pool = POOL[k].map((_, i) => i).filter(i => i !== not);
-    return pool[Math.random() * pool.length | 0];
+    const all = POOL[k].map((_, i) => i).filter(i => i !== not && (XMAS || !POOL[k][i].x));
+    const free = all.filter(i => !used.has(i));
+    return freshest(free.length ? free : all, i => 'sec' + k + ':' + i, i => XMAS && POOL[k][i].x && Math.random() < .5 ? -.5 : 0);
   }
+  // one at random among those this TV has shown least, also across games
+  function freshest(list, id, bonus = () => 0) {
+    const seen = store.get('seen') || {}, sc = new Map(list.map(i => [i, (seen[id(i)] || 0) + bonus(i)])), min = Math.min(...sc.values());
+    const best = list.filter(i => sc.get(i) === min);
+    return best[Math.random() * best.length | 0];
+  }
+  function markSeen(ids) { const seen = store.get('seen') || {}; ids.forEach(id => { seen[id] = (seen[id] || 0) + 1; }); store.set('seen', seen); }
   const ready = s => S.sec[s] && S.sec[s].n.v !== undefined && S.sec[s].t.v !== undefined;
   function broadcast() {
     upT = Date.now();
@@ -561,7 +649,7 @@ function host() {
     S.phase = 'ask'; S.qStart = S.qEnd = 0; S.last = {}; S.sip = []; S.big = 0;
     delete S.ans[S.i]; delete S.res[S.i];
     S.snap[S.i] = Object.fromEntries(seats().map(s => [s, [S.p[s].score, S.p[s].sips]]));
-    if (rd && rd.star && !S.star) { S.phase = 'skip'; return; }
+    if (rd && off(rd)) { S.phase = 'skip'; return; }
     if (rd && rd.turns) {
       if (st.k !== 'intro' && st.k !== 'stand') {
         const w = turnSeat(st);
@@ -571,8 +659,10 @@ function host() {
         if (st.k === 'act' || st.k === 'twist') S.phase = 'ready';
       }
     }
-    if (st.ids && st.ids.length) { const seen = store.get('seen') || {}; st.ids.forEach(id => { seen[id] = (seen[id] || 0) + 1; }); store.set('seen', seen); }
+    if (st.ids && st.ids.length) markSeen(st.ids);
+    if (st.k === 'mynum' || st.k === 'mytrue') markSeen([(st.k === 'mynum' ? 'secn:' : 'sect:') + res().q]);
     if (st.k === 'sync') makePairs(st);
+    if (st.tune) setTimeout(() => { if (step() === st && S.phase === 'ask') playTune(st.tune); }, 900);
     if (st.k === 'wager') S.phase = 'bet';
     if (S.phase === 'ask' && TIMED[st.k]) startClock(TIMED[st.k]);
     if (st.k === 'stand') { const r = ranked(); if (r.length > 1 && S.p[r[0]].score !== S.p[r[r.length - 1]].score) sip([r[r.length - 1]]); }
@@ -580,7 +670,7 @@ function host() {
     if (st.k === 'final') { sfx.end(); setTimeout(() => confetti(400), 400); }
   }
   function go(d) {
-    clearTimeout(armT); clearTimeout(revealT);
+    clearTimeout(armT); clearTimeout(revealT); stopTune();
     document.querySelectorAll('.floaty').forEach(e => e.remove());
     parts = []; // confetti stays with its own screen
     for (let guard = 0; guard < 60; guard++) {
@@ -614,6 +704,7 @@ function host() {
     clearTimeout(armT); clearTimeout(revealT);
     if (st.k === 'act') return finishAct();
     if (st.k === 'quip' && S.phase === 'ask') return startTranslate();
+    if (st.k === 'oracle' && S.phase === 'ask') { closeOverlay(); S.qEnd = 0; S.phase = 'truth'; return; }
     reveal();
   }
   function toast(t) { const el = $('#toast'); el.textContent = t; el.className = 'show'; clearTimeout(toastT); toastT = setTimeout(() => el.className = '', 3600); }
@@ -630,6 +721,17 @@ function host() {
   function canVote(s) { return (res().list || []).some(x => x !== s); }
   function waiting() { return S.phase === 'vote' ? seats().filter(canVote) : expected(); }
   const allIn = () => { const e = waiting(), a = pool(); return e.length > 0 && e.every(s => a[s] !== undefined); };
+  // the guest has spoken: the captain (or a click on the TV) says which answer was the true one
+  function truth(v) {
+    const st = step();
+    if (st.k !== 'oracle' || S.phase !== 'truth' || !st.opts[v]) return;
+    res().a = v; S.phase = 'reveal'; S.last = {};
+    const a = ans(), all = seats(), ok = all.filter(s => a[s] && a[s].v === v);
+    ok.forEach(s => { award(s, 300); stat(s).right++; });
+    sip(all.filter(s => !ok.includes(s)));
+    if (ok.length) { sfx.ding(); confetti(70); } else sfx.buzz();
+    update();
+  }
   const playerOpts = st => st.k === 'likely' || st.opts === 'players';
 
   function reveal() {
@@ -714,7 +816,10 @@ function host() {
   // ---- partners: with four players, three questions give every possible pairing ----
   function makePairs(st) {
     const l = seats(); let pairs;
-    if (l.length === 4) { const [a, b, c, d] = l; pairs = [[[a, c], [b, d]], [[a, d], [b, c]], [[a, b], [c, d]]][st.j % 3]; } else {
+    if (l.length % 2 === 0 && l.length > 2) { // round robin: nobody gets the same partner twice in a row
+      const c = [l[0], ...l.slice(1).map((_, i, m) => m[(i + st.j) % m.length])], n = c.length;
+      pairs = Array.from({ length: n / 2 }, (_, i) => [c[i], c[n - 1 - i]]);
+    } else {
       const sh = shuffle(l); pairs = []; while (sh.length) pairs.push(sh.splice(0, sh.length === 3 ? 3 : 2));
     }
     res().pairs = pairs;
@@ -744,6 +849,7 @@ function host() {
     if (d.id !== S.i) return;
     if (d.t === 'act') return act(String(d.a), seat);
     if (d.t !== 'ans') return;
+    if (st.k === 'oracle' && S.phase === 'truth') { if (d.sec === 'truth' && seat === S.cap) truth(d.val); return; }
     if (st.k === 'lobby') {
       const sc = S.sec[seat]; if (!sc) return;
       if (d.sec === 'n') { const v = +d.val; if (!isFinite(v)) return; sc.n.v = v; }
@@ -774,6 +880,7 @@ function host() {
     const boss = seat === undefined || seat === S.cap;
     // a double tap on Continue must not jump over the next screen
     if (a === 'next') return boss && (seat === undefined || Date.now() - shownAt > 1200) ? tvNext() : undefined;
+    if (a === 'tune') { if (st.tune && S.phase === 'ask' && !playTune(st.tune)) toast('Click anywhere on this screen for sound · Kattints a képernyőre a hanghoz'); return; }
     if (st.k === 'lobby' && seat) {
       if (a === 'swapn' && S.sec[seat].n.v === undefined) S.sec[seat].n.q = freeQ('n', S.sec[seat].n.q);
       if (a === 'swapt' && S.sec[seat].t.v === undefined) S.sec[seat].t.q = freeQ('t', S.sec[seat].t.q);
@@ -789,13 +896,13 @@ function host() {
       if (S.phase === 'ready' && /^tw:(en|hu|fr)$/.test(a)) {
         A.l = a.slice(3);
         const n = DATA.twist[A.l].map((_, i) => i), un = n.filter(i => !S.tw.includes(A.l + i));
-        const p = un.length ? un : n; A.n = p[Math.random() * p.length | 0]; S.tw.push(A.l + A.n);
+        A.n = freshest(un.length ? un : n, i => 'tw' + A.l + i); S.tw.push(A.l + A.n); markSeen(['tw' + A.l + A.n]);
         S.phase = 'say'; return update();
       }
       if (S.phase === 'say' && a === 'done') { S.phase = 'ask'; startClock(TIMED.twist); return update(); }
     }
     if (st.k === 'act' && (seat === undefined || seat === A.w || (a === 'start' && boss))) {
-      if (a === 'start' && S.phase === 'ready') { S.phase = 'ask'; sfx.intro(); startClock(TIMED.act); return update(); }
+      if (a === 'start' && S.phase === 'ready') { S.phase = 'ask'; sfx.intro(); startClock(actSecs()); return update(); }
       if (S.phase !== 'ask') return;
       const m = a.match(/^got:(\d+)$/);
       if (m && seats().includes(+m[1]) && +m[1] !== A.w) { A.log.push({ i: A.idx, by: +m[1] }); sfx.ding(); } else if (a === 'pass') { A.log.push({ i: A.idx, by: 0 }); sfx.tick(); } else return;
@@ -807,8 +914,9 @@ function host() {
   function tvNext() {
     audio();
     const st = step();
-    if (st.k === 'lobby') { if (!seats().length) return toast('Scan the code first · Előbb szkenneld be a kódot'); newPlanIfStar(); return go(1); }
+    if (st.k === 'lobby') { if (!seats().length) return toast('Scan the code first · Előbb szkenneld be a kódot'); if (stale()) newPlan(); return go(1); }
     if (st.k === 'final' || S.phase === 'trans') return;
+    if (st.k === 'oracle' && S.phase === 'truth') return go(1);
     if (st.k === 'wager' && S.phase === 'bet') { const A = res(); A.bets = A.bets || {}; seats().forEach(s => { A.bets[s] ??= 0; }); S.phase = 'ask'; startClock(TIMED.wager); return update(); }
     if (st.k === 'act' && S.phase === 'ready') return act('start');
     if (st.k === 'twist' && S.phase === 'ready') return go(1);
@@ -816,7 +924,6 @@ function host() {
     if ((ANSWER.includes(st.k) || st.k === 'act') && ['ask', 'vote'].includes(S.phase)) { finishPhase(); return update(); }
     go(1);
   }
-  function newPlanIfStar() { if (S.star !== star()) newPlan(); }
 
   // ---- numbers ----
   const LOC = { en: 'en-GB', hu: 'hu-HU', fr: 'fr-FR' };
@@ -828,7 +935,7 @@ function host() {
   function viewFor(seat) {
     const st = step(), rd = round(st), ph = S.phase, a = pool0()[seat], l = S.p[seat].lang;
     const t = (k, m) => F(T[k], m)[l], q = (o, m) => F(o, m)[l];
-    const V = { id: S.i, sec: ph, lang: l, col: rd ? rd.col : LOBBY_COL, me: nm(seat), emo: em(seat), ack: !!a, score: S.p[seat].score, rank: S.i > 1 ? rankOf(seat) : 0 };
+    const V = { id: S.i, sec: ph, lang: l, col: rd ? colOf(rd, st.r) : LOBBY_COL, me: nm(seat), emo: em(seat), ack: !!a, score: S.p[seat].score, rank: S.i > 1 ? rankOf(seat) : 0 };
     const cap = seat === S.cap;
     const cont = (k = 'cont') => cap ? { btns: [{ label: t(k), a: 'next' }], note: t('cap') } : { note: t('eyes') };
     const timer = S.qEnd ? { timerLeft: Math.max(0, S.qEnd - Date.now()), timerTotal: S.qEnd - S.qStart } : {};
@@ -852,7 +959,7 @@ function host() {
       case 'mc': case 'tf': {
         if (ph === 'reveal') { const ok = a && a.v === st.a; return { ...V, title: ok ? t('right') : a ? t('wrong') : t('slow'), text: (ok ? '' : t('itwas', { a: optObj(st, st.a) }) + '\n') + gained() + (st.fact ? '\n\n' + q(st.fact) : ''), ...cont() }; }
         if (st.k === 'tf') return pick({ q: q(st.q), opts: [t('t'), t('f')] }, { kicker: t('torf') });
-        return pick({ q: st.title ? `${q(st.land)}:\n„${st.title}”${/^\(/.test(q(st.lit)) ? '' : `\n= ${q(st.lit)}`}` : q(st.q), opts: st.opts.map(o => q(o)) }, { kicker: st.title ? q(st.q) : q(rd.title) });
+        return pick({ ...(st.tune ? { btns: [{ label: '🔊 ' + t('again'), a: 'tune', ghost: 1 }] } : {}), q: st.title ? `${q(st.land)}:\n„${st.title}”${/^\(/.test(q(st.lit)) ? '' : `\n= ${q(st.lit)}`}` : q(st.q), opts: st.opts.map(o => q(o)) }, { kicker: st.title ? q(st.q) : q(rd.title) });
       }
       case 'num': case 'mynum': {
         const my = st.k === 'mynum', ques = my ? DATA.mynum[res().q] : st.q;
@@ -869,6 +976,12 @@ function host() {
         if (ph === 'reveal') return seat === w ? { ...V, title: t('fooled', { n: res().f || 0 }), text: gained(), ...cont() } : { ...V, title: a && a.v === right ? t('right') : a ? t('wrong') : t('slow'), text: t('itwas', { a: [T.t, T.f][right] }) + '\n' + gained(), ...cont() };
         if (seat === w) return { ...V, kicker: t('about'), title: t('poker'), text: s + '\n' + t('yousaid', { a: [T.t, T.f][right] }), ...timer };
         return pick({ q: s, opts: [t('t'), t('f')] }, { kicker: t('says', { A: who(w) }) });
+      }
+      case 'oracle': {
+        const opts = st.opts.map(o => q(o));
+        if (ph === 'truth') return cap ? { ...V, kicker: t('truthk'), title: t('truth', { G: S.guest }), q: q(st.q), opts, note: t('truthn'), hold: 1 } : { ...V, title: t('truthw', { G: S.guest }), text: a ? t('ypick', { a: opts[a.v] }) : t('noguess') };
+        if (ph === 'reveal') { const ok = a && a.v === res().a; return { ...V, title: ok ? t('right') : a ? t('wrong') : t('slow'), text: t('itwas', { a: opts[res().a] }) + '\n' + gained(), ...cont() }; }
+        return pick({ q: q(st.q), opts }, { kicker: t('oguess', { G: S.guest }) });
       }
       case 'likely': case 'star': {
         const pl = playerOpts(st);
@@ -906,7 +1019,7 @@ function host() {
       }
       case 'act': {
         const A = res(), mine = seat === w, n = A.log ? A.log.filter(x => x.by).length : 0;
-        if (ph === 'ready') return mine ? { ...V, kicker: q(rd.title), title: t('youact'), text: t('actnow'), btns: [{ label: t('startt', { n: TIMED.act }), a: 'start' }], buzz: 1 } : { ...V, title: t('acts', { A: who(w) }), text: t('shout') };
+        if (ph === 'ready') return mine ? { ...V, kicker: q(rd.title), title: t('youact'), text: t('actnow'), btns: [{ label: t('startt', { n: actSecs() }), a: 'start' }], buzz: 1 } : { ...V, title: t('acts', { A: who(w) }), text: t('shout') };
         if (ph === 'ask') return mine ? { ...V, big: q(st.items[A.idx]), kicker: t('guessed', { n }), ...timer, note: t('whogot'), btns: [...seats().filter(s => s !== w).map(s => ({ label: '✓ ' + who(s), a: 'got:' + s })), { label: t('pass') + ' ›', a: 'pass', ghost: 1 }] } : { ...V, kicker: t('guessed', { n }), title: t('shout'), text: t('acts', { A: who(w) }), ...timer };
         return { ...V, title: t('guessed', { n }), text: gained(), ...cont() };
       }
@@ -999,7 +1112,7 @@ function host() {
   function optsHtml(st, list, right) {
     const a = S.ans[S.i] || {}, rev = S.phase === 'reveal';
     const vals = playerOpts(st) ? seats() : list.map((_, i) => i);
-    return `<div class="opts">${list.map((o, i) => { const pk = seats().filter(s => a[s] && a[s].v === vals[i]); const cls = !rev ? '' : right ? (right.includes(vals[i]) ? 'right' : 'dim') : pk.length ? 'picked' : 'dim'; return `<div class="opt o${i % 4} ${cls}"><span class="sh">${SHAPES[i % 4]}</span>${bi(o, 'span', 'ot')}${rev ? tags(pk) : ''}</div>`; }).join('')}</div>`;
+    return `<div class="opts">${list.map((o, i) => { const pk = seats().filter(s => a[s] && a[s].v === vals[i]); const cls = !rev ? '' : right ? (right.includes(vals[i]) ? 'right' : 'dim') : pk.length ? 'picked' : 'dim'; return `<div class="opt o${i % 4} ${cls}"${S.phase === 'truth' ? ` data-truth="${i}"` : ''}><span class="sh">${SHAPES[i % 4]}</span>${bi(o, 'span', 'ot')}${rev ? tags(pk) : ''}</div>`; }).join('')}</div>`;
   }
   const card = (k, inner, st) => `<div class="qcard">${bi(k, 'p', 'kicker')}${inner}${bar()}${chips()}${sipLine()}${fact(st)}</div>`;
 
@@ -1010,24 +1123,24 @@ function host() {
       case 'lobby': {
         const qr = qrcode(0, 'M'); qr.addData(joinUrl()); qr.make();
         const pl = seats().map(s => `<button class="pchip ${online(s) ? 'on' : ''}" data-cap="${s}" title="Make captain"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}${s === S.cap ? ' ★' : ''}</b><small>${ready(s) ? 'Ready · Kész' : online(s) ? 'Answering · Válaszol' : 'Phone asleep'} · ${S.p[s].lang.toUpperCase()}</small></button>`).join('');
-        return `<div class="lobby"><div><h1 class="mega">Egészségedre!</h1>${bi(X('A game for one table and several languages. Everyone plays in their own.', 'Egy asztal, több nyelv, egy játék. Mindenki a sajátján játszik.'), 'p', 'lede')}
+        return `<div class="lobby"><div>${XMAS ? '<p class="xm">Merry Christmas! · <span>Boldog karácsonyt!</span></p>' : ''}<h1 class="mega">Egészségedre!</h1>${bi(X('A game for one table and several languages. Everyone plays in their own.', 'Egy asztal, több nyelv, egy játék. Mindenki a sajátján játszik.'), 'p', 'lede')}
           <div class="pls">${pl || bi(X('Waiting for phones…', 'Várjuk a telefonokat…'), 'p', 'small')}</div>
-          <div class="row"><button data-a="start">Start · Indulás</button><button class="ghost" data-a="star">${S.star || star() ? 'Guest of honour: ' + esc(star()) : 'Add a guest of honour'}</button><button class="ghost" data-a="reset">New game</button></div>
+          <div class="row"><button data-a="start">Start · Indulás</button><button class="ghost" data-a="star">${star() || guest() ? 'Guests: ' + esc([star(), guest()].filter(Boolean).join(', ')) : 'Add guests who are not playing'}</button><button class="ghost" data-a="reset">New game</button></div>
           <div class="row">${trBadge()}</div>
           <p class="small">★ Captain: that phone moves the game on. Click a player to change it. Keys: → next, ← back, F full screen.</p></div>
           <div class="qrbox">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}${bi(X('Scan with your phone', 'Szkenneld be a telefonoddal'))}<small>${esc(joinUrl())}</small></div></div>`;
       }
-      case 'open': return `<div class="intro"><h1 class="mega">Isten hozott!</h1><ol class="rules">
+      case 'open': return `<div class="intro"><h1 class="mega">${XMAS ? 'Boldog karácsonyt!' : 'Isten hozott!'}</h1><ol class="rules">
         <li>${bi(X('Read and answer in your own language, on your phone. No hurry: speed gives no points.', 'Olvass és válaszolj a saját nyelveden, a telefonodon. Nem kell sietni: a gyorsaságért nem jár pont.'))}</li>
         <li>${bi(X('The TV shows everything in English and Hungarian.', 'A tévé mindent angolul és magyarul mutat.'))}</li>
         <li>${bi(X('🥂 When your name is next to the glasses, take a small sip of anything you like.', '🥂 Ha a neved a poharak mellett látod, igyál egy kis kortyot abból, amit szeretsz.'))}</li>
-        <li>${bi(X(`${liveRounds().length} rounds, about 45 minutes. ${nm(S.cap)} moves the game on.`, `${liveRounds().length} kör, kb. 45 perc. A játékot ${nm(S.cap)} lépteti.`))}</li></ol></div>`;
+        <li>${bi(X(`${liveRounds().length} rounds, about ${S.big6 ? 60 : 50} minutes. ${nm(S.cap)} moves the game on.`, `${liveRounds().length} kör, kb. ${S.big6 ? 60 : 50} perc. A játékot ${nm(S.cap)} lépteti.`))}</li></ol></div>`;
       case 'intro': return `<div class="intro">${bi(F(T.round, { n: liveRounds().indexOf(st.r) + 1, m: liveRounds().length }), 'p', 'kicker')}<h1 class="mega two">${bi(F(rd.title), 'span')}</h1>${bi(F(rd.how), 'div', 'how')}</div>`;
-      case 'stand': { const r = ranked(); return `<div class="intro">${bi(X('The score so far', 'Az állás'), 'p', 'kicker')}<h1>${esc(who(r[0]))}</h1>${bi(X('is in the lead', 'vezet'), 'p', 'lede')}<div class="podium">${r.slice(0, 4).map((s, i) => `<div class="pod p${i + 1}"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}</b><small>${fmt(S.p[s].score, 'en')}</small></div>`).join('')}</div>${sipLine()}</div>`; }
+      case 'stand': { const r = ranked(); return `<div class="intro">${bi(X('The score so far', 'Az állás'), 'p', 'kicker')}<h1>${esc(who(r[0]))}</h1>${bi(X('is in the lead', 'vezet'), 'p', 'lede')}<div class="podium">${r.slice(0, 6).map((s, i) => `<div class="pod p${i + 1}"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}</b><small>${fmt(S.p[s].score, 'en')}</small></div>`).join('')}</div>${sipLine()}</div>`; }
       case 'tf': return card(K, bi(F(st.q), 'h2') + optsHtml(st, [T.t, T.f], [st.a]), st);
       case 'mc': {
         if (st.title) { const lit = F(st.lit), hide = /^\(/.test(lit.hu); return card(K, `${bi(F(st.land), 'p', 'lede')}<h2 class="ftitle">„${esc(st.title)}”</h2>${bi(hide ? same('= ' + lit.en) : { en: '= ' + lit.en, hu: '= ' + lit.hu }, 'p', 'lit')}` + optsHtml(st, st.opts, [st.a]), st); }
-        return card(K, bi(F(st.q), 'h2') + optsHtml(st, st.opts.map(o => F(o)), [st.a]), st);
+        return card(K, bi(F(st.q), 'h2') + (st.tune && !rev ? `<button class="ghost" data-a="tune">🔊 Play again · Még egyszer</button>` : '') + optsHtml(st, st.opts.map(o => F(o)), [st.a]), st);
       }
       case 'num': case 'mynum': {
         const my = st.k === 'mynum', q = my ? DATA.mynum[A.q] : st.q, target = my ? A.a : st.a;
@@ -1035,6 +1148,7 @@ function host() {
         return card(K, (my ? `<p class="spot">${esc(who(A.w))}</p>` : '') + bi(F(q), 'h2') + body, st);
       }
       case 'mytrue': return card(K, `<p class="spot">${esc(who(A.w))}</p>` + bi(F(DATA.mytrue[A.q]), 'h2', 'quote') + optsHtml(st, [T.t, T.f], [A.a ? 0 : 1]), st);
+      case 'oracle': return card(K, bi(F(st.q), 'h2') + (ph === 'truth' ? bi(F(X('Now ask {G}! Then tap the true answer.', 'Most kérdezzétek meg! {G}, mi az igazság?')), 'p', 'lede') : '') + optsHtml(st, st.opts.map(o => F(o)), [A.a]), st);
       case 'likely': return card(K, bi(F(st.q), 'h2') + (rev ? optsHtml(st, seats().map(s => same(who(s))), A.top && A.top.length ? A.top : S.sip) : bi(X('Vote on your phone.', 'Szavazz a telefonodon!'), 'p', 'lede')), st);
       case 'star': return card(K, bi(F(st.q), 'h2') + (playerOpts(st) && !rev ? bi(X('Vote on your phone: what will the others say?', 'Szavazz a telefonodon: mit mondanak majd a többiek?'), 'p', 'lede') : optsHtml(st, playerOpts(st) ? seats().map(s => same(who(s))) : st.opts.map(o => F(o)), A.top || [])), st);
       case 'sync': {
@@ -1084,6 +1198,7 @@ function host() {
   const NEXT = () => {
     const st = step(), ph = S.phase;
     if (ph === 'trans') return '…';
+    if (ph === 'truth') return 'Skip · Passz';
     if (st.k === 'act') return ph === 'ready' ? 'Start · Indítás' : ph === 'ask' ? 'Stop' : 'Next · Tovább';
     if (st.k === 'twist' && ph === 'ready') return 'Skip · Passz';
     if (st.k === 'twist' && ph === 'say') return 'Vote · Szavazás';
@@ -1096,7 +1211,7 @@ function host() {
   let lastKey = null, lastHtml = null, lastHud = '', tickT, shownAt = 0;
   function renderTV() {
     const st = step(), rd = round(st);
-    theme(document.body, rd ? rd.col : LOBBY_COL);
+    theme(document.body, rd ? colOf(rd, st.r) : LOBBY_COL);
     const h = hud(st); if (h !== lastHud) { lastHud = h; $('#hud').innerHTML = h; }
     board(st);
     const sg = $('#stage');
@@ -1138,16 +1253,18 @@ function host() {
     audio();
     if (step().k === 'lobby') TR.init(usedLangs());
     if (e.target.closest('#nextBtn')) return tvNext();
+    const tr = e.target.closest('[data-truth]'); if (tr) return truth(+tr.dataset.truth);
     const l = e.target.closest('[data-local]'); if (l) return openOverlay(+l.dataset.local);
     const cp = e.target.closest('[data-cap]'); if (cp) { S.cap = +cp.dataset.cap; return update(); }
     const b = e.target.closest('[data-a]'); if (!b) return;
     const k = b.dataset.a;
+    if (k === 'tune') return act('tune');
     if (k === 'tr') return TR.init(usedLangs());
     if (k === 'fs') return fs();
     if (k === 'start') return tvNext();
     if (k === 'skipround') return skipRound();
     if (k === 'restart') return dialog('<h2>Restart? · Újrakezdjük?</h2><p>Back to the lobby with new questions. Players stay, scores go.</p><div class="row"><button id="y">Restart</button><button class="ghost" id="n">Keep playing</button></div>', close => { $('#n').onclick = close; $('#y').onclick = () => { close(); clearTimeout(armT); clearTimeout(revealT); const keep = { p: S.p, order: S.order, cap: S.cap }; Object.assign(S, blank(), keep); newPlan(); for (const s of seats()) { S.p[s].score = 0; S.p[s].sips = 0; S.sec[s] = { n: { q: freeQ('n') }, t: { q: freeQ('t') } }; } prevPos = {}; update(); }; });
-    if (k === 'star') return dialog(`<h2>Guest of honour</h2><p>Someone you all know. One round is about them. The name stays on this computer. Leave it empty to skip that round.</p><form><input id="sn" maxlength="20" value="${esc(star())}"><div class="row"><button>Save</button></div></form>`, close => { $('#sn').focus(); $('#overlay form').onsubmit = ev => { ev.preventDefault(); store.set('star', $('#sn').value.trim()); newPlan(); close(); update(); }; });
+    if (k === 'star') return dialog(`<h2>Guests who are not playing</h2><p>The names stay on this computer. Leave a field empty to skip that round.</p><form><p>Someone you all know well. You answer questions about them.</p><input id="sn" maxlength="20" value="${esc(star())}"><p>Someone in the room who is not playing. You guess, then they tell you the true answer.</p><input id="gn" maxlength="20" value="${esc(guest())}"><div class="row"><button>Save</button></div></form>`, close => { $('#sn').focus(); $('#overlay form').onsubmit = ev => { ev.preventDefault(); store.set('star', $('#sn').value.trim()); store.set('guest', $('#gn').value.trim()); newPlan(); close(); update(); }; });
     if (k === 'reset') return dialog('<h2>New game?</h2><p>Everyone has to scan the code again.</p><div class="row"><button id="y">New game</button><button class="ghost" id="n">Cancel</button></div>', close => { $('#n').onclick = close; $('#y').onclick = () => { close(); for (const c of [...conns.keys()]) { try { c.close(); } catch {} } conns.clear(); S = { ...fresh(), room: mkRoom(), key: mkKey() }; newPlan(); save(); location.reload(); }; });
   });
   function fs() { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} }

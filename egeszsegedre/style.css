@@ -68,7 +68,7 @@ body.noboard #board{display:none}
 .rules .bi{margin:0}
 .podium{display:flex;align-items:flex-end;gap:.8em;margin:1em 0}
 .pod{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:8.5em;border-radius:.9em .9em .2em .2em;background:rgba(0,0,0,.35);padding:.7em}
-.pod.p1{height:12em;background:color-mix(in srgb,var(--c3) 60%,#000)}.pod.p2{height:9.8em}.pod.p3{height:8.4em}.pod.p4{height:7.4em}
+.pod.p1{height:12em;background:color-mix(in srgb,var(--c3) 60%,#000)}.pod.p2{height:9.8em}.pod.p3{height:8.4em}.pod.p4{height:7.4em}.pod.p5{height:6.8em}.pod.p6{height:6.4em}
 .pod .av{font-size:2.4em}.pod b{font-size:1.05em}
 
 .qcard{width:100%;max-width:62em}
@@ -176,3 +176,14 @@ body.phone #stage{display:block;padding:0 0 8em;min-height:100vh}
 #react button{background:none;font-size:1.5em;padding:.2em .45em}
 #rename{display:block;margin:-10.5em auto 8.5em;font-size:.75em;background:none;color:rgba(255,255,255,.7);position:relative}
 @media (prefers-reduced-motion:reduce){#stage>div,.floaty{animation-duration:.01s!important}}
+
+/* ---------- Christmas ---------- */
+#snow{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.8}
+body.tv.xmas>#hud,body.tv.xmas>#stage,body.tv.xmas>#board{z-index:1}
+body.tv.xmas>#stage{position:relative}body.tv.xmas>#folk{position:relative;z-index:1}
+.xm{font:400 1.7em var(--disp);margin:0 0 .3em}.xm span{color:var(--hu)}
+.lt{animation:tw 2.4s infinite alternate ease-in-out}.lt.l1{animation-delay:-.6s}.lt.l2{animation-delay:-1.2s}.lt.l3{animation-delay:-1.8s}
+@keyframes tw{from{opacity:.25}to{opacity:1}}
+[data-truth]{cursor:pointer}
+body.phone.xmas::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle,#fff8 1.6px,transparent 2px) 0 0/73px 91px,radial-gradient(circle,#fff5 1.2px,transparent 1.6px) 31px 44px/97px 67px;opacity:.35}
+@media (prefers-reduced-motion:reduce){.lt{animation:none}}
