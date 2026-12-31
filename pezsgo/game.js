@@ -34,7 +34,7 @@ function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { co
 function drawPlan(star, guest, big) {
   const seen = store.get('seen') || {}, plan = {}, groups = new Set();
   // Christmas ones come first among the equally fresh, but only in season
-  const least = ids => shuffle(ids).filter(x => XMAS || !x.x).sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0) || (b.x || 0) - (a.x || 0));
+  const least = ids => shuffle(ids).sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0) || (b.x || 0) - (a.x || 0));
   for (const r of ROUNDS) {
     if (r.pick) {
       const want = big && r.small ? r.small : r.pick;
@@ -556,9 +556,9 @@ function host() {
   const star = () => store.get('star') || '', guest = () => store.get('guest') || '';
   let STEPS;
   const crowd = () => S.order.filter(s => S.p[s]).length >= BIG;
-  const newPlan = () => { S.star = star(); S.guest = guest(); S.big6 = crowd(); S.xm = XMAS; S.plan = drawPlan(S.star, S.guest, S.big6); STEPS = build(S.plan); };
+  const newPlan = () => { S.star = star(); S.guest = guest(); S.big6 = crowd(); S.xm = XMAS; S.rev = DATA.rev; S.plan = drawPlan(S.star, S.guest, S.big6); STEPS = build(S.plan); };
   // names, number of players or the season changed since the questions were drawn
-  const stale = () => S.star !== star() || S.guest !== guest() || S.big6 !== crowd() || S.xm !== XMAS;
+  const stale = () => S.star !== star() || S.guest !== guest() || S.big6 !== crowd() || S.xm !== XMAS || S.rev !== DATA.rev;
   const fresh = () => ({ v: DATA.version, room: (S && S.room) || mkRoom(), key: (S && S.key) || mkKey(), ...blank() });
   if (!S || S.v !== DATA.version) { S = fresh(); newPlan(); } else if (S.i === 0 && stale()) newPlan(); else STEPS = build(S.plan);
   const M = { on: false, hit: false, done: false };
@@ -1176,7 +1176,7 @@ function host() {
       case 'lobby': {
         const qr = qrcode(0, 'M'); qr.addData(joinUrl()); qr.make();
         const pl = seats().map(s => `<button class="pchip ${online(s) ? 'on' : ''}" data-cap="${s}" title="Make captain"><span class="av">${esc(em(s))}</span><b>${esc(nm(s))}${s === S.cap ? ' ★' : ''}</b><small>${ready(s) ? 'Ready · Kész' : online(s) ? 'Answering · Válaszol' : 'Phone asleep'} · ${S.p[s].lang.toUpperCase()}</small></button>`).join('');
-        return `<div class="lobby"><div><p class="xm">Happy New Year! · <span>Boldog új évet!</span></p><h1 class="mega">Pezsgő!</h1>${bi(X('The very bubbly New Year’s Eve game. Play in English or Hungarian.', 'A pezsgő szilveszteri játék. Játssz magyarul vagy angolul!'), 'p', 'lede')}
+        return `<div class="lobby"><div><p class="xm">Happy New Year! · <span>Boldog új évet!</span></p><h1 class="mega">Pezsgő!</h1>${bi(X('Evening dress on top, slippers below. Play in English or Hungarian.', 'Felül estélyi, alul papucs. Játssz magyarul vagy angolul!'), 'p', 'lede')}
           <div class="pls">${pl || bi(X('Waiting for phones…', 'Várjuk a telefonokat…'), 'p', 'small')}</div>
           <div class="row"><button data-a="start">Start · Indulás</button><button class="ghost" data-a="star">${star() ? 'Guest star: ' + esc(star()) : 'Add a baby guest star'}</button><button class="ghost" data-a="reset">New game</button></div>
           <div class="row">${trBadge()}</div>

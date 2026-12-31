@@ -209,3 +209,8 @@ body.phone.xmas::before{content:'';position:fixed;inset:0;z-index:-1;pointer-eve
 .ph-opts.two button{padding:.8em .5em;font-size:1.12em;overflow-wrap:normal}
 .ph-btns button{white-space:normal;text-align:left}
 @media (prefers-reduced-motion:reduce){.bt.sh .bsvg,.bt.win .crk{animation:none}}
+/* a little art deco: gold double rules around the big moments */
+body.tv .intro{padding:1.6em 0 1.5em;border-top:4px double var(--c2);border-bottom:4px double var(--c2);position:relative}
+body.tv .intro::before,body.tv .intro::after{content:'◆';position:absolute;left:50%;transform:translate(-50%,-50%);top:-2px;color:var(--c2);background:var(--c1);padding:0 .6em;font-size:1.1em;line-height:1}
+body.tv .intro::after{top:auto;bottom:-2px;transform:translate(-50%,50%)}
+.qrbox{box-shadow:0 0 0 5px var(--c1),0 0 0 7px var(--c2)}
