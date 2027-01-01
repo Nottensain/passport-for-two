@@ -24,6 +24,7 @@ nav{display:flex;gap:24px}nav a{text-decoration:none;line-height:44px;white-spac
 
 /* today */
 .ask-mood{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;padding-block:22px 18px}.feel{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:15px}.feel select{min-height:44px;border:0;border-bottom:1px solid var(--ink);background:none;color:var(--ink);font-size:16px;padding:0 4px;border-radius:0}
+.day{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-block:4px 10px}.day .field{flex:1 1 220px;min-height:54px;border-radius:99px;padding-inline:22px;border-color:var(--ink)}.or{padding-block:12px}.tile.any{justify-content:center;align-items:center;text-align:center;min-height:150px;background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.tile{display:flex;flex-direction:column;text-align:left;background:var(--card);border-radius:var(--r);padding:0 16px 16px;font-size:15px;line-height:1.4}.tile .board{display:block;margin:0 -10px 10px;background:none}.tile b{font-weight:500;font-size:19px}.tile:hover{box-shadow:0 0 0 1.5px var(--ink)}
 .moods{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:8px 14px}.moods .chip{flex:none}
 .part{padding-top:56px}.part .looks{margin-top:18px}.buy{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center}.buy>div:nth-child(2){flex:1 1 220px}.buy .sw{width:72px;height:72px;border-radius:50%;background:var(--c);border:1px solid rgb(0 0 0/.15)}
