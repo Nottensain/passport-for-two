@@ -3,21 +3,27 @@
 <head>
 <meta charset="utf-8">
 <title>Garde-robe</title>
-<meta name="claude:search" content="A personal wardrobe laid out like a high-end online clothing shop, on cream. The owner photographs clothes, the page cuts out the background, files each piece by type, colour, season and style, tracks wears, builds outfits for an occasion and lists what the wardrobe is missing. Also: digital closet, closet organiser, outfit planner, personal stylist.">
+<meta name="claude:search" content="A personal wardrobe laid out like a high-end online clothing shop, with white rounded cards on warm stone. The owner photographs clothes, the page cuts out the background, files each piece by type, colour, season and style, tracks wears, builds outfits for an occasion and lists what the wardrobe is missing. Also: digital closet, closet organiser, outfit planner, personal stylist.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..600&family=Hanken+Grotesk:wght@400;500;600&family=Jost:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&family=Bodoni+Moda:opsz,wght@6..96,400..600&family=Hanken+Grotesk:wght@400;500;600&family=Jost:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="note" class="note" hidden><span></span><button class="text" data-act="samples" data-v="1">Hide samples</button></div>
 <header>
-  <a class="logo" href="#wardrobe">Garde-robe</a>
-  <nav aria-label="Main">
-    <a href="#wardrobe">Wardrobe</a><a href="#stylist">Stylist</a><a href="#outfits">Outfits</a><a href="#shopping">Shopping</a><a href="#design">Design</a>
-  </nav>
-  <claude-share></claude-share>
-  <a class="btn add" href="#add">Add clothes</a>
+  <div>
+    <button class="round" id="menu" data-act="menu" aria-label="Menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h12M4 17h8"/></svg></button>
+    <nav aria-label="Main"><a href="#wardrobe">Wardrobe</a><a href="#stylist">Stylist</a><a href="#outfits">Outfits</a><a href="#shopping">Shopping</a><a href="#design">Design</a></nav>
+  </div>
+  <a class="logo" href="#wardrobe">garde-robe</a>
+  <div class="tools">
+    <claude-share></claude-share>
+    <button class="round" data-act="search" aria-label="Search"><svg class="ic" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.500"/><path d="M15.500 15.500L20 20"/></svg></button>
+    <a class="round" href="#add" aria-label="Add clothes" title="Add clothes"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a>
+  </div>
 </header>
 <main id="main"><p class="wrap">Opening your wardrobe…</p></main>
+<div id="helper" hidden><a href="#stylist"><span><svg class="ic" viewBox="0 0 24 24"><path d="M10 3l1.900 5.100L17 10l-5.100 1.900L10 17l-1.900-5.100L3 10l5.100-1.900ZM18 14l1 2.500 2.500 1-2.500 1L18 21l-1-2.500-2.500-1 2.500-1Z"/></svg></span>What should I wear?</a><button class="round" data-act="hush" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <dialog id="dlg" aria-label="Details"></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
