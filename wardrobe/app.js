@@ -77,7 +77,7 @@ function soft() { const a = document.activeElement; if (a && $('#main').contains
 
 /* ---------- outfit engine (instant, no AI) ---------- */
 const warm = it => +it.warmth || 2;
-function buildOutfit({ styles = ['Casual', 'Classic', 'Smart'], temp = season() === 'Winter' ? 3 : season() === 'Summer' ? 1 : 2, anchor } = {}) {
+function buildOutfit({ styles = ['Casual', 'Classic', 'Smart'], temp = season() === 'Winter' ? 3 : season() === 'Summer' ? 1 : 2, anchor, jitter = 0 } = {}) {
   const pool = free().filter(i => i.id !== anchor?.id), rnd = a => a[Math.floor(Math.random() * a.length)];
   const fits = c => { const p = pool.filter(i => i.category === c); const g = p.filter(i => arr(i.styles).some(s => styles.includes(s)) && (temp === 2 || Math.abs(warm(i) - temp) < 2)); return g.length ? g : p; };
   const get = c => anchor?.category === c ? anchor : rnd(fits(c));
@@ -92,7 +92,7 @@ function buildOutfit({ styles = ['Casual', 'Classic', 'Smart'], temp = season() 
     let sc = p.length * .4 - Math.max(0, bright.size - 1) * 3; // one colour at most, the rest neutral
     sc -= cols.filter((c, i) => cols.indexOf(c) !== i).length * .5; sc -= Math.max(0, p.filter(i => i.pattern && i.pattern !== 'Plain').length - 1) * 2;
     for (const i of p) { sc += arr(i.styles).filter(s => styles.includes(s)).length * .5; if (arr(i.seasons).includes(season())) sc += .6; if (ago(last(i)) === 'Today') sc -= 1; if (!i.sample) sc += 1.5; }
-    sc += Math.random() * 1.6; if (sc > top) { top = sc; best = p; }
+    sc += Math.random() * (1.6 + jitter); if (sc > top) { top = sc; best = p; }
   }
   return best ?? [];
 }
@@ -163,30 +163,40 @@ function editDetails(it, done) {
   d.showModal(); d.scrollTop = 0;
 }
 
+const GARMENT = ['Tops', 'Knitwear', 'Outerwear', 'Dresses', 'Bottoms'];
+const isRough = i => i.category === 'Knitwear' || /knit|denim|jean|cord|tweed|lace|boucl|fleece|linen|towel|waffle|crochet|sequin/i.test([i.type, i.material, i.name].join(' '));
+const tidyFor = i => GARMENT.includes(i.category) && (!i.pattern || i.pattern === 'Plain') ? 60 : 0; // gentle clean-up is on for plain garments
+
 /* ---------- retouch ---------- */
 function retouch(ph, done) { // ph: {src, mask, rot, bright}
-  const d = $('#dlg'), st = { mask: ph.mask, rot: ph.rot, bright: ph.bright, mode: 'erase', size: 40 }, undo = []; let view, k = 1, down = null;
+  const d = $('#dlg'), st = { mask: ph.mask, rot: ph.rot, bright: ph.bright, tidy: ph.tidy || 0, mode: 'erase', size: 40 }, undo = []; let view, k = 1, down = null, later, raw = false;
   d.innerHTML = `<div class="in"><h2>Retouch photo</h2><div class="ed"><canvas></canvas></div><div class="row"><div class="chips"><button class="chip" data-m="erase" aria-pressed="true">Erase</button><button class="chip" data-m="restore" aria-pressed="false">Bring back</button></div><label class="row small">Brush <input type="range" id="r-size" min="8" max="140" value="40"></label><label class="row small">Light <input type="range" id="r-light" min="-50" max="50" value="${st.bright}"></label></div>
+  <div class="row"><label class="row small">Smooth fabric <input type="range" id="r-tidy" min="0" max="100" step="5" value="${st.tidy}"></label><button class="chip" data-m="compare" aria-pressed="false">Show without smoothing</button><span class="soft small" id="tidy-say" role="status"></span></div>
   <div class="row"><button class="text" data-m="undo">Undo</button><button class="text" data-m="turn">Turn</button><button class="text" data-m="hanger">Remove hanger</button><button class="text" data-m="auto">Cut out again</button><button class="text" data-m="whole">Keep whole photo</button></div><div class="row"><button class="btn" data-m="ok">Save photo</button><button class="btn line" data-act="close">Cancel</button></div></div>`;
   const cv = $('canvas', d), g = cv.getContext('2d');
   const draw = () => { const s = studio.turn(ph.src, st.rot), m = studio.turn(st.mask, st.rot); cv.width = s.width; cv.height = s.height;
     const c = studio.canvas(s.width, s.height), q = c.getContext('2d'); q.drawImage(s, 0, 0); q.globalCompositeOperation = 'destination-in'; q.drawImage(m, 0, 0);
-    g.globalAlpha = .16; g.drawImage(s, 0, 0); g.globalAlpha = 1; g.filter = `brightness(${1 + st.bright / 100})`; g.drawImage(c, 0, 0); g.filter = 'none'; };
+    g.globalAlpha = .16; g.drawImage(s, 0, 0); g.globalAlpha = 1; g.filter = `brightness(${1 + st.bright / 100})`; g.drawImage(c, 0, 0); g.filter = 'none';
+    clearTimeout(later); const say = $('#tidy-say'); say.textContent = '';
+    if (st.tidy && !down && !raw) { say.textContent = 'Smoothing…'; later = setTimeout(() => { // a lighter preview; the saved photo is done at full size
+      const f = Math.min(1, 900 / Math.max(c.width, c.height)), v = studio.canvas(c.width * f, c.height * f); v.getContext('2d').drawImage(c, 0, 0, v.width, v.height);
+      g.filter = `brightness(${1 + st.bright / 100})`; g.drawImage(studio.clean(v, st.tidy, ph.rough), 0, 0, cv.width, cv.height); g.filter = 'none'; say.textContent = ''; }, 160); } };
   const copy = c => { const o = studio.canvas(c.width, c.height); o.getContext('2d').drawImage(c, 0, 0); return o; }, push = () => { undo.push([st.mask, st.rot]); if (undo.length > 12) undo.shift(); };
   const stroke = (a, b) => { const q = st.mask.getContext('2d'), w = st.mask.width, h = st.mask.height; q.save(); q.globalCompositeOperation = st.mode === 'erase' ? 'destination-out' : 'source-over'; q.lineCap = 'round'; q.lineWidth = st.size * k;
     q.translate(w / 2, h / 2); q.rotate(-st.rot * Math.PI / 180); q.translate(-cv.width / 2, -cv.height / 2); q.beginPath(); q.moveTo(a[0], a[1]); q.lineTo(b[0] + .01, b[1]); q.stroke(); q.restore(); };
   const at = e => { const r = cv.getBoundingClientRect(); k = cv.width / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
   cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); push(); st.mask = copy(st.mask); down = at(e); stroke(down, down); draw(); };
   cv.onpointermove = e => { if (!down) return; const p = at(e); stroke(down, p); down = p; cancelAnimationFrame(view); view = requestAnimationFrame(draw); }; cv.onpointerup = cv.onpointercancel = () => { down = null; draw(); };
-  $('#r-size').oninput = e => st.size = +e.target.value; $('#r-light').oninput = e => { st.bright = +e.target.value; draw(); };
+  $('#r-size').oninput = e => st.size = +e.target.value; $('#r-tidy').onchange = e => { st.tidy = +e.target.value; draw(); }; $('#r-light').oninput = e => { st.bright = +e.target.value; draw(); };
   d.onclick = async e => { const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
-    if (m === 'erase' || m === 'restore') { st.mode = m; $$('.chip', d).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); }
+    if (m === 'erase' || m === 'restore') { st.mode = m; $$('[data-m=erase],[data-m=restore]', d).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); }
+    else if (m === 'compare') { raw = !raw; e.target.setAttribute('aria-pressed', raw); }
     else if (m === 'undo') { const u = undo.pop(); if (u) [st.mask, st.rot] = u; }
     else if (m === 'turn') { push(); st.rot = (st.rot + 90) % 360; }
     else if (m === 'hanger') { push(); st.mask = studio.turn(studio.dropHanger(studio.turn(st.mask, st.rot)), 360 - st.rot); }
     else if (m === 'whole') { push(); st.mask = studio.wholePhoto(ph.src); }
     else if (m === 'auto') { e.target.disabled = true; try { const x = await studio.cutout(ph.src); push(); st.mask = x; } catch { toast('The cut-out tool could not load. Use the brush instead.'); } e.target.disabled = false; }
-    else if (m === 'ok') { d.onclick = null; d.close(); return done({ ...ph, mask: st.mask, rot: st.rot, bright: st.bright }); }
+    else if (m === 'ok') { clearTimeout(later); d.onclick = null; d.close(); return done({ ...ph, mask: st.mask, rot: st.rot, bright: st.bright, tidy: st.tidy }); }
     draw(); };
   d.showModal(); draw();
 }
@@ -199,7 +209,7 @@ V.add = () => `<div class="wrap stack" style="padding-block:36px 72px"><div clas
 function drawQueue() {
   if (route()[0] !== 'add') return; const ok = Q.filter(q => q.state === 'ready').length;
   $('#qbar').innerHTML = Q.length ? `<h2 style="margin-right:auto">${Q.some(q => ['wait', 'cut', 'tag'].includes(q.state)) ? 'Preparing your pieces' : 'Ready to hang'}</h2>${ok ? `<button class="btn" data-act="saveAll">Save ${ok === 1 ? 'piece' : 'all ' + ok}</button>` : ''}` : '';
-  $('.queue').innerHTML = Q.map((q, n) => `<article class="q"><div class="pic">${q.url ? `<img src="${q.url}" alt="">` : ''}</div>${['wait', 'cut', 'tag', 'saving'].includes(q.state) ? `<div class="meter"><i style="width:${Math.round(100 * (q.p || 0))}%"></i></div><p class="soft">${esc(q.msg)}</p>` : q.state === 'bad' ? `<p>${esc(q.msg)}</p><button class="text" data-act="dropQ" data-n="${n}">Dismiss</button>` : `<div><h3>${esc(q.item.name)}</h3><p class="soft">${esc([q.item.brand, q.item.category, arr(q.item.colors).join(' and ')].filter(Boolean).join(', '))}</p><p class="soft">${esc([arr(q.item.seasons).join(', '), arr(q.item.styles).join(', ')].filter(Boolean).join('. '))}</p>${q.msg ? `<p class="small">${esc(q.msg)}</p>` : ''}</div><div class="row"><button class="btn" data-act="saveQ" data-n="${n}">Save</button><button class="text" data-act="editQ" data-n="${n}">Edit details</button><button class="text" data-act="retouchQ" data-n="${n}">Retouch</button><button class="text" data-act="dropQ" data-n="${n}">Discard</button></div>`}</article>`).join('');
+  $('.queue').innerHTML = Q.map((q, n) => `<article class="q"><div class="pic">${q.url ? `<img src="${q.url}" alt="">` : ''}</div>${['wait', 'cut', 'tag', 'saving'].includes(q.state) ? `<div class="meter"><i style="width:${Math.round(100 * (q.p || 0))}%"></i></div><p class="soft">${esc(q.msg)}</p>` : q.state === 'bad' ? `<p>${esc(q.msg)}</p><button class="text" data-act="dropQ" data-n="${n}">Dismiss</button>` : `<div><h3>${esc(q.item.name)}</h3><p class="soft">${esc([q.item.brand, q.item.category, arr(q.item.colors).join(' and ')].filter(Boolean).join(', '))}</p><p class="soft">${esc([arr(q.item.seasons).join(', '), arr(q.item.styles).join(', ')].filter(Boolean).join('. '))}</p>${q.ph.tidy ? '<p class="soft small">Fabric smoothed. Adjust it in Retouch.</p>' : ''}${q.msg ? `<p class="small">${esc(q.msg)}</p>` : ''}</div><div class="row"><button class="btn" data-act="saveQ" data-n="${n}">Save</button><button class="text" data-act="editQ" data-n="${n}">Edit details</button><button class="text" data-act="retouchQ" data-n="${n}">Retouch</button><button class="text" data-act="dropQ" data-n="${n}">Discard</button></div>`}</article>`).join('');
 }
 function addFiles(files) { for (const f of files) if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) Q.push({ file: f, state: 'wait', msg: 'Waiting its turn' }); drawQueue(); work(); }
 function preview(q) { q.cut = studio.finish(q.ph.src, q.ph.mask, q.ph); q.url = q.cut.toDataURL('image/png'); }
@@ -209,7 +219,7 @@ async function work() {
     q.state = 'cut'; q.msg = 'Removing the background'; q.p = .1; drawQueue();
     const src = await studio.loadPhoto(q.file); q.url = src.toDataURL('image/jpeg', .7); drawQueue();
     let mask, note = ''; try { mask = await studio.cutout(src, p => { q.msg = p < 1 ? `Fetching the cut-out tool, ${Math.round(p * 100)}% (first time only)` : 'Removing the background'; q.p = .1 + p * .5; const m = $$('.queue .q')[Q.indexOf(q)]; if (m) { $('.meter i', m).style.width = 100 * q.p + '%'; $('p', m).textContent = q.msg; } }); } catch (e) { console.warn(e); mask = studio.wholePhoto(src); note = 'The background could not be removed. Use Retouch to clean it up by hand.'; }
-    q.ph = { src, mask, rot: 0, bright: 0 }; preview(q);
+    q.ph = { src, mask, rot: 0, bright: 0, tidy: 0 }; preview(q);
     const c = studio.mainColour(q.cut); q.item = { id: newId(), name: `${c.name} piece`, brand: '', category: 'Tops', type: '', colors: [c.name], hex: c.hex, pattern: 'Plain', material: '', seasons: [...SEASONS], styles: ['Casual'], warmth: 2, price: 0, wears: [], status: STATUS[0], notes: '', fav: false };
     if (ask && canPhoto) { q.state = 'tag'; q.p = .75; q.msg = 'Reading the details'; drawQueue(); try { await describe(q); } catch (e) { note ||= e?.code === 'rate_limited' ? 'Claude is busy, so please fill in the details yourself.' : 'The details could not be read automatically. Please check them.'; if (['not_granted', 'sampling_disabled', 'images_unavailable'].includes(e?.code)) canPhoto = false; } }
     else note ||= 'Please check the category and details.';
@@ -225,9 +235,11 @@ async function describe(q) {
   q.item = validate(a, q.item); if (!q.item.colors.length) q.item.colors = [studio.mainColour(q.cut).name]; if (!q.item.seasons.length) q.item.seasons = [...SEASONS];
   const rot = [90, 180, 270].includes(+a.rotate) ? +a.rotate : 0; q.ph.rot = rot;
   if (a.hanger && ['Tops', 'Knitwear', 'Outerwear', 'Dresses'].includes(q.item.category)) q.ph.mask = studio.turn(studio.dropHanger(studio.turn(q.ph.mask, rot)), 360 - rot);
+  q.ph.tidy = tidyFor(q.item); q.ph.rough = isRough(q.item);
+  if (q.ph.tidy) { q.p = .9; q.msg = 'Smoothing the fabric'; drawQueue(); await new Promise(ok => setTimeout(ok, 40)); }
   preview(q);
 }
-async function upload(ph, cut) { const a = await assets.upload(await studio.toBlob(cut)), b = await assets.upload(await studio.toBlob(ph.src, 'image/jpeg', .86)); return { img: a.id, orig: b.id, rot: ph.rot, bright: ph.bright }; }
+async function upload(ph, cut) { const a = await assets.upload(await studio.toBlob(cut)), b = await assets.upload(await studio.toBlob(ph.src, 'image/jpeg', .86)); return { img: a.id, orig: b.id, rot: ph.rot, bright: ph.bright, tidy: ph.tidy || 0 }; }
 async function saveQ(q) {
   if (!db || !assets) return toast('Saving photos needs you to be signed in as the owner of this page.'), false;
   q.state = 'saving'; q.msg = 'Hanging it up'; q.p = .9; drawQueue();
@@ -245,7 +257,7 @@ V.stylist = () => { const an = byId(B.anchor); if (!B.res.length && !B.state) in
   <div class="row">${ask ? `<button class="btn" data-act="askStylist"${B.state === 'busy' ? ' disabled' : ''}>Ask Claude to style me</button>` : ''}<button class="btn line" data-act="instant">Quick mix</button></div></div>
   <section class="stack" aria-live="polite">${B.state === 'busy' ? `<h2>Going through your wardrobe…</h2><p class="soft">This usually takes under a minute.</p><div><button class="text" data-act="stop">Stop</button></div>` : B.msg ? `<p>${esc(B.msg)}</p>` : `<p class="soft">Tap any piece to swap it for another.</p>`}<div class="looks">${B.res.map((r, n) => resultCard(r, n)).join('')}</div></section></div>`; };
 const resultCard = (r, n) => { const p = r.pieces.map(byId).filter(Boolean); return `<article class="look">${board(p, 'r' + n)}<h3>${esc(r.title)}</h3>${r.why ? `<p>${esc(r.why)}</p>` : ''}${r.tip ? `<p class="soft">${esc(r.tip)}</p>` : ''}<p class="soft small">${esc(p.map(i => i.name).join(', '))}</p><div class="row"><button class="btn line" data-act="keep" data-n="${n}"${r.kept ? ' disabled' : ''}>${r.kept ? 'Saved' : 'Save outfit'}</button><button class="text" data-act="wearR" data-n="${n}">Wear today</button></div></article>`; };
-function instant() { const seen = new Set(); B.res = []; B.msg = ''; for (let n = 0; n < 12 && B.res.length < 3; n++) { const p = buildOutfit({ styles: OCCASIONS[B.occ].split(','), temp: TEMPS[B.temp], anchor: byId(B.anchor) }), k = p.map(i => i.id).sort().join(); if (p.length > 1 && !seen.has(k)) { seen.add(k); B.res.push({ title: `${B.occ}, ${['first', 'second', 'third'][B.res.length]} option`, pieces: p.map(i => i.id) }); } } if (!B.res.length) B.msg = 'There are not enough pieces yet for a full outfit. Add a top, something for below and shoes.'; }
+function instant() { const seen = new Set(); B.res = []; B.msg = ''; for (let n = 0; n < 30 && B.res.length < 3; n++) { const p = buildOutfit({ styles: OCCASIONS[B.occ].split(','), temp: TEMPS[B.temp], anchor: byId(B.anchor), jitter: n * .3 }), k = p.map(i => i.id).sort().join(); if (p.length > 1 && !seen.has(k)) { seen.add(k); B.res.push({ title: `${B.occ}, ${['first', 'second', 'third'][B.res.length]} option`, pieces: p.map(i => i.id) }); } } if (!B.res.length) B.msg = 'There are not enough pieces yet for a full outfit. Add a top, something for below and shoes.'; }
 const line = i => [i.id, i.category, i.type, i.name, arr(i.colors).join('/'), i.pattern, i.material, arr(i.seasons).join('/'), arr(i.styles).join('/'), 'warmth ' + warm(i), 'worn ' + arr(i.wears).length + 'x, last ' + ago(last(i))].join(' | ');
 let ctl; const askErr = e => e.code === 'cancelled' ? '' : e.code === 'rate_limited' ? 'Claude is busy or you have reached your usage limit. Try again a little later.' : ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled'].includes(e.code) ? 'Claude isn’t allowed on this page, so only Quick mix is available.' : 'Claude could not finish that. Please try again.';
 async function askStylist() {
@@ -322,9 +334,9 @@ const act = {
   del: d => { const i = byId(d.id), g = $('#dlg'); g.innerHTML = `<div class="in"><h2>Remove ${esc(i.name)}?</h2><p>Its photo and wear history go with it. This can’t be undone.</p><div class="row"><button class="btn" data-act="delYes" data-id="${esc(i.id)}">Remove</button><button class="btn line" data-act="close">Keep it</button></div></div>`; g.showModal(); },
   delYes: async d => { const i = byId(d.id); $('#dlg').close(); if (await remove('items', i)) { location.hash = 'wardrobe'; toast(`${i.name} removed`); if (!i.sample) for (const x of [i.img, i.orig]) if (x) assets?.delete(x).catch(() => {}); } },
   retouch: async d => { const i = byId(d.id); toast('Opening the photo…'); try { const s = await studio.loadPhoto('/_blob/' + encodeURIComponent(i.orig || i.img)); let mask; try { mask = await studio.cutout(s); } catch { mask = studio.wholePhoto(s); } const rot = i.rot || 0; if (rot % 180 || ['Tops', 'Knitwear', 'Outerwear', 'Dresses'].includes(i.category)) mask = studio.turn(studio.dropHanger(studio.turn(mask, rot)), 360 - rot);
-    retouch({ src: s, mask, rot, bright: i.bright || 0 }, async ph => { toast('Saving the photo…'); try { const a = await assets.upload(await studio.toBlob(studio.finish(ph.src, ph.mask, ph))); if (await save('items', { ...byId(i.id), img: a.id, rot: ph.rot, bright: ph.bright })) { assets.delete(i.img).catch(() => {}); toast('Photo updated'); } } catch { toast('The photo did not save. Please try again.'); } }); } catch { toast('That photo could not be opened for retouching.'); } },
+    retouch({ src: s, mask, rot, bright: i.bright || 0, tidy: i.tidy || 0, rough: isRough(i) }, async ph => { toast('Saving the photo…'); try { const a = await assets.upload(await studio.toBlob(studio.finish(ph.src, ph.mask, ph))); if (await save('items', { ...byId(i.id), img: a.id, rot: ph.rot, bright: ph.bright, tidy: ph.tidy })) { assets.delete(i.img).catch(() => {}); toast('Photo updated'); } } catch { toast('The photo did not save. Please try again.'); } }); } catch { toast('That photo could not be opened for retouching.'); } },
   saveQ: d => saveQ(Q[d.n]).then(ok => ok && toast('Added to your wardrobe', 'See it', () => { location.hash = 'wardrobe'; })), saveAll: async () => { let n = 0; for (const q of Q.filter(q => q.state === 'ready')) { if (await saveQ(q)) n++; else break; } if (n) toast(`${plural(n, 'piece')} added`, 'See them', () => { location.hash = 'wardrobe'; }); },
-  dropQ: d => { Q.splice(d.n, 1); drawQueue(); }, editQ: d => { const q = Q[d.n]; editDetails(q.item, n => { q.item = n; q.msg = ''; drawQueue(); }); }, retouchQ: d => { const q = Q[d.n]; retouch(q.ph, ph => { q.ph = ph; preview(q); drawQueue(); }); },
+  dropQ: d => { Q.splice(d.n, 1); drawQueue(); }, editQ: d => { const q = Q[d.n]; editDetails(q.item, n => { q.item = n; q.msg = ''; drawQueue(); }); }, retouchQ: d => { const q = Q[d.n]; retouch({ ...q.ph, rough: isRough(q.item) }, ph => { q.ph = ph; preview(q); drawQueue(); }); },
   occ: d => { B.occ = d.v; if (B.state !== 'busy') instant(); render(); }, temp: d => { B.temp = d.v; if (B.state !== 'busy') instant(); render(); }, instant: () => { instant(); render(); }, askStylist, stop: () => ctl?.abort(),
   swap: d => { const r = B.res[+d.look.slice(1)]; r.pieces = swapIn(r.pieces, d.id); r.kept = false; r.why = r.tip = ''; const y = scrollY; render(); scrollTo(0, y); },
   keep: async d => { const r = B.res[d.n]; if (await save('outfits', { id: newId(), title: r.title, why: r.why || '', pieces: r.pieces, worn: [], created: Date.now() })) { r.kept = true; render(); toast('Outfit saved', 'See outfits', () => { location.hash = 'outfits'; }); } },

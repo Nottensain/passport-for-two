@@ -99,12 +99,43 @@ export function dropHanger(mask) { // upright mask: removes narrow shapes that r
   g.fillRect(0, 0, o.width, b[1] + y / k); return o;
 }
 
-export function finish(src, mask, { rot = 0, bright = 0 } = {}, size = 1200) { // -> trimmed, upright, transparent cut-out
+/* Gentle clean-up. Works on the real pixels only: lifts lint, evens patchy light and softens creases.
+   Labels, prints, seams and other strong detail are detected and left alone. amount: 0 to 100. */
+function slide(a, w, h, r, max) { // moving min or max over a (2r+1) square
+  const pass = (src, n, m, at) => { const o = new Float32Array(src.length), q = new Int32Array(n); for (let j = 0; j < m; j++) { let hd = 0, tl = 0; for (let i = 0; i < n + r; i++) { if (i < n) { const v = src[at(i, j)]; while (tl > hd && (max ? src[at(q[tl - 1], j)] <= v : src[at(q[tl - 1], j)] >= v)) tl--; q[tl++] = i; } if (i >= r) { while (q[hd] < i - 2 * r) hd++; o[at(i - r, j)] = src[at(q[hd], j)]; } } } return o; };
+  return pass(pass(a, w, h, (i, j) => j * w + i), h, w, (i, j) => i * w + j);
+}
+export function clean(c, amount, rough = false) { // rough: knits, denim and other cloth whose texture must stay
+  const s = Math.min(1, Math.max(0, amount / 100)); if (!s) return c;
+  const w = c.width, h = c.height, n = w * h, im = ctx(c).getImageData(0, 0, w, h), d = im.data, size = Math.max(w, h);
+  const Y = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n), W = new Float32Array(n), R = p => Math.max(1, Math.round(size * p));
+  for (let i = 0; i < n; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; Y[i] = .299 * r + .587 * g + .114 * b; U[i] = b - Y[i]; V[i] = r - Y[i]; W[i] = d[i * 4 + 3] > 245 ? 1 : 0; }
+  const mul = (a, b) => a.map((v, i) => v * b[i]), blur = (a, r, m = W) => { let x = mul(a, m), y = m; for (let k = 0; k < 2; k++) { x = box(x, w, h, r); y = box(y, w, h, r); } return x.map((v, i) => y[i] > 1e-3 ? v / y[i] : a[i]); };
+  const median = a => { const t = []; for (let i = 0; i < n; i += 7) if (W[i]) t.push(a[i]); return t.sort((p, q) => p - q)[t.length >> 1] ?? 0; };
+  const mY = median(Y), mU = median(U), mV = median(V), tint = Math.min(1, Math.max(0, (Math.hypot(mU, mV) - 8) / 7)); // a faint tint on black, white or grey is the room's light, not the cloth
+  // strong detail (label, print, trim) is whatever differs a lot from its close surroundings over an area
+  const calm = blur(Y, R(.003)), near = blur(Y, R(.014)), busy = blur(calm.map((v, i) => Math.min(70, Math.abs(v - near[i]))), R(.012)), keep = busy.map(v => Math.min(1, Math.max(0, (v - 11) / 7)));
+  // lint: thin specks clearly lighter or darker than the cloth
+  const r = R(.0035), fillIn = Y.map((v, i) => W[i] ? v : near[i]), open = slide(slide(fillIn, w, h, r, false), w, h, r, true), close = slide(slide(fillIn, w, h, r, true), w, h, r, false), L = new Float32Array(n);
+  for (let i = 0; i < n; i++) if (W[i]) { const up = Y[i] - open[i], dn = close[i] - Y[i]; L[i] = (mY < 150 && up > 13) || (mY > 110 && dn > 16) ? 1 : 0; }
+  let on = 0, all = 0; for (let i = 0; i < n; i++) { on += L[i]; all += W[i]; } rough ||= on > all * .1; // specks everywhere means weave, not lint
+  const dense = blur(L, R(.02)), [lo, hi] = rough ? [.02, .1] : [.85, 1], [kz, kf, km] = rough ? [0, 0, .45] : [.45, .85, .9], spread = slide(L, w, h, 1, true), M = W.map((v, i) => v ? (spread[i] ? .02 : 1) : 0), patch = blur(Y, R(.005), M), pu = blur(U, R(.005), M), pv = blur(V, R(.005), M);
+  for (let i = 0; i < n; i++) if (spread[i] && W[i]) { const k = Math.min(1, s * 1.6) * (1 - keep[i]) * Math.min(1, Math.max(0, (hi - dense[i]) / (hi - lo))); Y[i] += (patch[i] - Y[i]) * k; U[i] += (pu[i] - U[i]) * k; V[i] += (pv[i] - V[i]) * k; }
+  // split the light into bands; soften the crease-sized ones, keep weave and big shape
+  const b1 = blur(Y, R(.004)), b2 = blur(Y, R(.018)), b3 = blur(Y, R(.075)), lu = blur(U, R(.03)), lv = blur(V, R(.03));
+  const soft = (v, t) => Math.exp(-((v / t) ** 2));
+  for (let i = 0; i < n; i++) { if (!d[i * 4 + 3]) continue; const p = 1 - keep[i], f = b1[i] - b2[i], m = b2[i] - b3[i], g = b3[i] - mY, z = Y[i] - b1[i], cu = lu[i] - mU, cv = lv[i] - mV;
+    const y = Y[i] - p * s * (kz * z * soft(z, 30) + kf * f * soft(f, 34) + km * m * soft(m, 48) + .8 * g * soft(g, 60)), u = U[i] - p * s * (.9 * cu * soft(cu, 26) + (1 - tint) * mU), v = V[i] - p * s * (.9 * cv * soft(cv, 26) + (1 - tint) * mV);
+    const R0 = v + y, B0 = u + y; d[i * 4] = R0; d[i * 4 + 2] = B0; d[i * 4 + 1] = (y - .299 * R0 - .114 * B0) / .587; }
+  const o = canvas(w, h); ctx(o).putImageData(im, 0, 0); return o;
+}
+
+export function finish(src, mask, { rot = 0, bright = 0, tidy = 0, rough = false } = {}, size = 1200) { // -> trimmed, upright, transparent cut-out
   const c = canvas(src.width, src.height), g = ctx(c); g.filter = 'none'; g.drawImage(src, 0, 0);
   if (bright) { g.globalCompositeOperation = bright > 0 ? 'screen' : 'multiply'; const v = bright > 0 ? Math.round(bright * 1.3) : Math.round(255 + bright * 1.6); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, 0, c.width, c.height); }
   g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0);
   const u = turn(c, rot), b = bbox(u, 40); if (!b) return u;
-  const k = Math.min(1, size / Math.max(b[2], b[3])), o = canvas(b[2] * k, b[3] * k), q = ctx(o); q.imageSmoothingQuality = 'high'; q.drawImage(u, ...b, 0, 0, o.width, o.height); return o;
+  const k = Math.min(1, size / Math.max(b[2], b[3])), o = canvas(b[2] * k, b[3] * k), q = ctx(o); q.imageSmoothingQuality = 'high'; q.drawImage(u, ...b, 0, 0, o.width, o.height); return clean(o, tidy, rough);
 }
 export const toBlob = (c, type = 'image/png', q) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('The photo could not be saved.')), type, q));
 export function onPaper(c, size = 900, paper = '#f4efe6') { const k = Math.min(1, size / Math.max(c.width, c.height)), o = canvas(c.width * k, c.height * k), g = ctx(o); g.fillStyle = paper; g.fillRect(0, 0, o.width, o.height); g.drawImage(c, 0, 0, o.width, o.height); return o; }
