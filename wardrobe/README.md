@@ -7,7 +7,7 @@ It is published as a private claude.ai artifact, which provides photo storage (`
 - `app.js`: pages, filters, stylist, shopping list, and the lists of categories, styles and colours at the top
 - `studio.js`: background removal, rotation, hanger removal, trimming and fabric smoothing, all in the browser
 - `samples.js`: the illustrated sample pieces
-- `style.css`: one layout; the four looks (Stone is the default) are the variable blocks at the top
+- `style.css`: the four looks (Stone is the default) are the variable blocks at the top; Gallery's layout changes are at the end
 - `vendor/`: the cut-out model and its runtime, see `NOTICE.md`
 
 Never commit wardrobe photos here; they live only in the artifact.
