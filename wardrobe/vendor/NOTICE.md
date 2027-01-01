@@ -1,0 +1,2 @@
+- `u2netp.onnx`: U-2-Net (small), https://github.com/xuebinqin/U-2-Net, Apache License 2.0.
+- `ort.wasm.bundle.min.mjs`, `ort-wasm-simd-threaded.wasm`: ONNX Runtime Web 1.31.1, https://github.com/microsoft/onnxruntime, MIT License.
