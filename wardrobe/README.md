@@ -6,6 +6,7 @@ It is published as a private claude.ai artifact, which provides photo storage (`
 
 - `app.js`: the mood-led homepage, other pages, filters, stylist, shopping list, and the lists of categories, moods, styles and colours at the top
 - Cities: each piece has a `place`; outfits use only the city the owner is in, and the packing page compares two cities. The list is `PLACES` in `app.js`, home first
+- Weather: read through the owner's AccuWeather connector (`mcp`); without it, the feel is chosen by hand
 - `studio.js`: background removal, rotation, hanger removal, trimming and fabric smoothing, all in the browser
 - `samples.js`: the illustrated sample pieces
 - `style.css`: the one look; colours and type are the variables at the top
