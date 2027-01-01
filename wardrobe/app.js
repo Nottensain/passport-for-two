@@ -4,17 +4,17 @@ import * as studio from './studio.js';
 /* ---------- vocabulary ---------- */
 const CATS = ['Outerwear', 'Knitwear', 'Tops', 'Dresses', 'Bottoms', 'Shoes', 'Bags', 'Accessories'];
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
-const STYLES = ['Casual', 'Classic', 'Smart', 'Minimal', 'Evening', 'Sporty', 'Lounge'];
+const STYLES = ['Casual', 'Streetwear', 'Classic', 'Smart', 'Minimal', 'Evening', 'Sporty', 'Lounge'];
 const COLOURS = { Black: '#1f1e1d', White: '#fbfaf7', Cream: '#e6dcc6', Beige: '#cdb592', Camel: '#b98d5c', Tan: '#a8683a', Brown: '#5a3823', Grey: '#90908d', Navy: '#26314c', Blue: '#587fae', Green: '#2f5a43', Olive: '#6b6a45', Red: '#b3262a', Burgundy: '#6b2033', Pink: '#dca3ad', Purple: '#6a4b85', Yellow: '#e0bd4c', Orange: '#d4702e', Metallic: '#c6a85c' };
 const STATUS = ['In wardrobe', 'In the wash', 'At the cleaner', 'Lent out', 'In storage'];
-const OCCASIONS = { 'Everyday': 'Casual', 'Work': 'Smart', 'Dinner': 'Evening,Smart', 'Date': 'Evening,Smart,Classic', 'Party': 'Evening', 'Wedding guest': 'Evening,Smart', 'Interview': 'Smart,Classic', 'Weekend away': 'Casual,Classic', 'Training': 'Sporty' };
+const OCCASIONS = { 'Everyday': 'Casual,Streetwear', 'Work': 'Smart', 'Dinner': 'Evening,Smart', 'Date': 'Evening,Smart,Classic', 'Party': 'Evening', 'Wedding guest': 'Evening,Smart', 'Interview': 'Smart,Classic', 'Weekend away': 'Casual,Classic', 'Gym': 'Sporty' };
 const TEMPS = { Hot: 1, Warm: 1, Mild: 2, Cool: 3, Cold: 3 };
 const NEUTRAL = ['Black', 'White', 'Cream', 'Beige', 'Camel', 'Tan', 'Brown', 'Grey', 'Navy', 'Metallic'];
-const LOOKS = [
-  { id: 'stone', name: 'Stone', like: 'Clean and friendly', why: 'Warm stone with white rounded cards, near-black type and pill buttons, after the shop you shared. Clothes sit on white, so colours read true.', pal: ['#ece9e2', '#ffffff', '#e2dcd0', '#66625a', '#212121'], font: "'Albert Sans',sans-serif", hw: 600, s: 's-sneakers' },
-  { id: 'atelier', name: 'Atelier', like: 'Warm and tailored', why: 'Cream paper, ink text, an oxblood accent and a geometric typeface in the Futura tradition.', pal: ['#f2ebdd', '#fdfaf3', '#ece2cf', '#7a2331', '#1d1a16'], font: 'Jost,sans-serif', hw: 500, s: 's-camel-coat' },
-  { id: 'gallery', name: 'Gallery', like: 'Pure white, nothing extra', why: 'No boxes or colour: brand first, small light type and lots of space, after the second shop you shared. The clothes do all the work.', pal: ['#ffffff', '#ffffff', '#f2f2f2', '#6b6b6b', '#000000'], font: "'Hanken Grotesk',sans-serif", hw: 400, s: 's-tan-tote' },
-  { id: 'salon', name: 'Salon', like: 'Soft and romantic', why: 'Blush and aubergine with high-contrast headings, in the spirit of magazine mastheads.', pal: ['#efdcd1', '#fcf4ef', '#f0dcd1', '#7b3a5a', '#35192a'], font: "'Bodoni Moda',serif", hw: 500, s: 's-oat-rollneck' }];
+const MOODS = {
+  'Smart casual': { styles: ['Smart', 'Classic', 'Minimal'], say: 'Work, lunch, most days' },
+  'Streetwear': { styles: ['Streetwear', 'Casual'], say: 'Relaxed, but on purpose' },
+  'Gym': { styles: ['Sporty'], say: 'Training kit only' },
+  'Evening': { styles: ['Evening', 'Smart'], say: 'Dinner, dates, parties' } };
 
 /* ---------- small helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -58,8 +58,8 @@ async function remove(col, obj) {
   if (obj.sample) { mem[col] = mem[col].filter(x => x.id !== obj.id); render(); return true; }
   try { await write(col + '/' + obj.id, () => db.doc(col + '/' + obj.id).delete()); return true; } catch (e) { toast(explain(e)); return false; }
 }
-async function savePrefs(p) { S.prefs = { ...S.prefs, ...p }; applyLook(); if (db) try { const v = S.prefs; await write('settings/main', () => db.doc('settings/main').set(v)); } catch (e) { toast(explain(e)); } }
-function applyLook() { document.documentElement.dataset.look = LOOKS.some(l => l.id === S.prefs.look) ? S.prefs.look : 'stone'; }
+let prefsIn; const prefsReady = new Promise(r => { prefsIn = r; });
+async function savePrefs(p) { S.prefs = { ...S.prefs, ...p }; if (db) try { await prefsReady; const v = S.prefs = { ...S.prefs, ...p }; await write('settings/main', () => db.doc('settings/main').set(v)); } catch (e) { toast(explain(e)); } }
 
 async function connect() {
   const c = window.claude; if (!c?.use) { S.ready = true; S.late = true; return render(); }
@@ -73,7 +73,7 @@ async function connect() {
     if (!q.metadata.fromCache) { live[col] = true; if (live.items) { clearTimeout(t); S.ready = true; S.late = false; } } else if (q.size) S.ready = true;
     soft();
   }, fail);
-  db.doc('settings/main').onSnapshot(d => { if (d.exists) { S.prefs = { ...d.data() }; applyLook(); soft(); } }, () => {});
+  db.doc('settings/main').onSnapshot(d => { if (d.exists) { S.prefs = { ...d.data() }; soft(); } if (d.exists || !d.metadata?.fromCache) prefsIn(); }, () => {});
 }
 // re-draw on new data, unless someone is typing in the page
 function soft() { const a = document.activeElement; if (a && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { a.addEventListener('blur', () => setTimeout(soft, 250), { once: true }); if (route()[0] === 'wardrobe') drawGrid(); return; } render(); }
@@ -82,18 +82,19 @@ function soft() { const a = document.activeElement; if (a && $('#main').contains
 const warm = it => +it.warmth || 2;
 function buildOutfit({ styles = ['Casual', 'Classic', 'Smart'], temp = season() === 'Winter' ? 3 : season() === 'Summer' ? 1 : 2, anchor, jitter = 0 } = {}) {
   const pool = free().filter(i => i.id !== anchor?.id), rnd = a => a[Math.floor(Math.random() * a.length)];
-  const fits = c => { const p = pool.filter(i => i.category === c); const g = p.filter(i => arr(i.styles).some(s => styles.includes(s)) && (temp === 2 || Math.abs(warm(i) - temp) < 2)); return g.length ? g : p; };
+  const gym = styles.length === 1 && styles[0] === 'Sporty';
+  const fits = c => { const p = pool.filter(i => i.category === c); if (gym) return p.filter(i => arr(i.styles).includes('Sporty')); const g = p.filter(i => arr(i.styles).some(s => styles.includes(s)) && (temp === 2 || Math.abs(warm(i) - temp) < 2)); return g.length || ['Bags', 'Accessories'].includes(c) ? g : p; };
   const get = c => anchor?.category === c ? anchor : rnd(fits(c));
   let best = null, top = -99;
   for (let n = 0; n < 90; n++) {
     const o = []; const dress = anchor?.category === 'Dresses' || (!['Tops', 'Knitwear', 'Bottoms'].includes(anchor?.category) && fits('Dresses').length && Math.random() < .3);
     if (dress) o.push(get('Dresses'));
     else { const knit = anchor?.category === 'Knitwear' || (anchor?.category !== 'Tops' && temp > 1 && fits('Knitwear').length && Math.random() < .55); o.push(get(knit ? 'Knitwear' : 'Tops'), get('Bottoms')); }
-    if (temp > 1 || anchor?.category === 'Outerwear') o.push(get('Outerwear'));
-    o.push(get('Shoes')); if (Math.random() < .7 || anchor?.category === 'Bags') o.push(get('Bags')); if (Math.random() < .6 || anchor?.category === 'Accessories') o.push(get('Accessories'));
+    if ((temp > 1 && !gym) || anchor?.category === 'Outerwear') o.push(get('Outerwear'));
+    o.push(get('Shoes')); if ((!gym && Math.random() < .5) || anchor?.category === 'Bags') o.push(get('Bags')); if ((!gym && Math.random() < .5) || anchor?.category === 'Accessories') o.push(get('Accessories'));
     const p = [...new Set(o.filter(Boolean))], cols = p.map(i => arr(i.colors)[0]), bright = new Set(cols.filter(c => !NEUTRAL.includes(c)));
     let sc = p.length * .4 - Math.max(0, bright.size - 1) * 3; // one colour at most, the rest neutral
-    sc -= cols.filter((c, i) => cols.indexOf(c) !== i).length * .5; sc -= Math.max(0, p.filter(i => i.pattern && i.pattern !== 'Plain').length - 1) * 2;
+    sc -= cols.filter((c, i) => c !== 'Black' && cols.indexOf(c) !== i).length * .5; sc -= Math.max(0, p.filter(i => i.pattern && i.pattern !== 'Plain').length - 1) * 2;
     for (const i of p) { sc += arr(i.styles).filter(s => styles.includes(s)).length * .5; if (arr(i.seasons).includes(season())) sc += .6; if (ago(last(i)) === 'Today') sc -= 1; if (!i.sample) sc += 1.5; }
     sc += Math.random() * (1.6 + jitter); if (sc > top) { top = sc; best = p; }
   }
@@ -111,19 +112,41 @@ const board = (pieces, swap) => `<div class="board">${slots(pieces).map(([k, i])
 
 /* ---------- wardrobe ---------- */
 const F = { cat: '', seasons: [], styles: [], colors: [], q: '', sort: 'new', fav: false, status: '', cols: 0, open: false };
-let today = null;
 const match = (i, skip) => (skip === 'cat' || !F.cat || i.category === F.cat) && (skip === 'seasons' || !F.seasons.length || F.seasons.some(s => arr(i.seasons).includes(s))) && (skip === 'styles' || !F.styles.length || F.styles.some(s => arr(i.styles).includes(s)))
   && (skip === 'colors' || !F.colors.length || F.colors.some(s => arr(i.colors).includes(s))) && (!F.fav || i.fav) && (!F.status || (i.status || STATUS[0]) === F.status) && (!F.q || F.q.toLowerCase().split(/\s+/).every(w => [i.name, i.brand, i.type, i.category, i.material, i.notes, i.pattern, ...arr(i.colors), ...arr(i.styles)].join(' ').toLowerCase().includes(w)));
 const SORT = { new: ['Newest', (a, b) => (b.created || 0) - (a.created || 0)], most: ['Most worn', (a, b) => arr(b.wears).length - arr(a.wears).length], least: ['Least worn', (a, b) => arr(a.wears).length - arr(b.wears).length], rest: ['Longest unworn', (a, b) => (last(a) || '').localeCompare(last(b) || '')], az: ['Name', (a, b) => a.name.localeCompare(b.name)] };
-const badges = i => [i.status && i.status !== STATUS[0] && i.status, i.sample && 'Sample', !i.sample && Date.now() - (i.created || 0) < 6048e5 && 'New', !arr(i.wears).length && 'Not worn yet'].filter(Boolean).slice(0, 1);
-const card = i => { const n = arr(i.wears).length, on = arr(i.wears).includes(day()), id = esc(i.id), nm = esc(i.name); return `<article class="card"><a href="#item-${id}"><span class="pic">${pic(i)}</span><span class="br">${esc(i.brand || i.type || i.category)}</span><span class="nm">${nm.replace(/\bT-(?=\w)/gi, 'T\u2011')}</span><span class="mt">${esc([i.brand, arr(i.colors).join(' and ')].filter(Boolean).join(', '))}</span><span class="wn">${plural(n, 'wear')}</span><span class="own" aria-hidden="true">${arr(i.colors).slice(0, 4).map(c => `<i style="--c:${COLOURS[c] || '#ccc'}"></i>`).join('')}</span></a><div class="foot"><span class="${i.size ? '' : 'ty'}">${esc(i.size ? 'Size ' + i.size : i.type || i.category)}</span><button data-act="wear" data-id="${id}" aria-pressed="${on}" aria-label="${on ? 'Undo wearing' : 'Wear'} ${nm} today">${ic(on ? 'tick' : 'hanger')}${on ? 'Worn' : 'Wear'}</button></div><div class="tags">${badges(i).map(b => `<span>${esc(b)}</span>`).join('')}</div><button class="heart" data-act="fav" data-id="${id}" aria-pressed="${!!i.fav}" aria-label="Favourite ${nm}">${heart}</button></article>`; };
+const badges = i => [i.status && i.status !== STATUS[0] && i.status, i.sample && 'Sample', !i.sample && Date.now() - (i.created || 0) < 6048e5 && 'New'].filter(Boolean).slice(0, 1);
+const card = i => { const id = esc(i.id), nm = esc(i.name); return `<article class="card"><a href="#item-${id}"><span class="pic">${pic(i)}</span><span class="br">${esc(i.brand || i.type || i.category)}</span><span class="nm">${nm.replace(/\bT-(?=\w)/gi, 'T\u2011')}</span></a><div class="tags">${badges(i).map(b => `<span>${esc(b)}</span>`).join('')}</div><button class="heart" data-act="fav" data-id="${id}" aria-pressed="${!!i.fav}" aria-label="Favourite ${nm}">${heart}</button></article>`; };
 
 const V = {};
+const names = p => esc(p.map(i => i.name).join(', ').replace(/, ([^,]*)$/, ' and $1'));
+const lacks = p => { const h = c => p.some(i => c.includes(i.category)); return [!h(['Tops', 'Knitwear', 'Dresses']) && 'a top', !h(['Bottoms', 'Dresses']) && 'something for the bottom half', !h(['Shoes']) && 'shoes'].filter(Boolean); };
+const moodFit = m => buildOutfit({ styles: MOODS[m].styles, temp: TEMPS[B.temp] }).map(i => i.id);
+let tiles = {}, again = [], madeFor = ''; // previews, kept still until the wardrobe changes
+function previews() {
+  const k = [day(), B.temp, ...free().map(i => i.id)].join(); if (k === madeFor) return; madeFor = k;
+  tiles = Object.fromEntries(Object.keys(MOODS).map(m => [m, moodFit(m)]));
+  const idle = i => { const l = last(i); return !l || (new Date(day()) - new Date(l)) / 864e5 > 21; };
+  again = free().filter(i => idle(i) && !['Bags', 'Accessories'].includes(i.category)).sort((x, y) => !!x.sample - !!y.sample || (last(x) || '').localeCompare(last(y) || '')).slice(0, 3)
+    .map(i => ({ id: i.id, pieces: buildOutfit({ styles: arr(i.styles).length ? arr(i.styles) : undefined, temp: TEMPS[B.temp], anchor: i }).map(x => x.id) })).filter(r => r.pieces.length > 1);
+}
+const now = () => S.prefs.today?.day === day() && MOODS[S.prefs.today.mood] ? S.prefs.today : null;
+const setNow = (mood, ids) => savePrefs({ today: { day: day(), mood, ids } });
+const lateNote = () => S.late ? '<div class="wrap" style="margin-bottom:14px"><p class="panel">Your saved wardrobe can’t be reached right now. What you see may be out of date, and changes may not save.</p></div>' : '';
+V.today = () => {
+  if (!all().length) return `${lateNote()}<section class="hero"><div><h1>Your wardrobe starts here</h1><p>Lay a piece flat or hang it up, take a photo, and it will be cut out, tidied and filed for you.</p><div class="row"><a class="btn" href="#add">Add your first piece</a><button class="btn line" data-act="samples" data-v="">Show sample pieces</button></div></div><div class="board">${slots(mem.items.slice(0, 9)).map(([k, i]) => `<span class="${k}" style="opacity:.35">${pic(i)}</span>`).join('')}</div></section>`;
+  previews(); const t = now(), p = t ? arr(t.ids).map(byId).filter(Boolean) : [], miss = lacks(p), gap = gapsNow()[0], done = p.length && p.every(i => arr(i.wears).includes(day()));
+  const fresh = again.filter(r => byId(r.id) && !arr(byId(r.id).wears).includes(day())), temp = `<label class="feel"><span>It feels</span><select id="feel">${Object.keys(TEMPS).map(o => `<option${B.temp === o ? ' selected' : ''}>${o}</option>`).join('')}</select></label>`;
+  return `${lateNote()}${t ? `<div class="wrap moods" role="group" aria-label="Mood">${Object.keys(MOODS).map(m => `<button class="chip" data-act="mood" data-v="${m}" aria-pressed="${t.mood === m}">${m}</button>`).join('')}</div>
+  <section class="hero"><div><h1>${t.mood} today</h1>${p.length ? `<p>${names(p)}.</p>` : ''}${miss.length ? `<p class="soft">To finish a ${t.mood.toLowerCase()} outfit, add ${miss.join(' and ')}. <a href="#add">Add clothes</a></p>` : '<p class="soft">Tap a piece to swap it.</p>'}<div class="row">${p.length ? `<button class="btn" data-act="wearToday"${done ? ' disabled' : ''}>${done ? 'Wearing this' : 'Wear this'}</button><button class="btn line" data-act="shuffle">Show me another</button>` : ''}</div><div class="row">${temp}${p.length > 1 ? `<button class="text" data-act="keepToday">Save outfit</button>` : ''}<a class="text" href="#stylist">Dress me for something specific</a></div></div>${board(p, 'today')}</section>`
+  : `<section class="wrap"><div class="ask-mood"><h1>What’s the mood today?</h1>${temp}</div><div class="tiles">${Object.entries(MOODS).map(([m, v]) => `<button class="tile" data-act="mood" data-v="${m}"><span class="board" aria-hidden="true">${slots(tiles[m].map(byId).filter(Boolean)).map(([k, i]) => `<span class="${k}">${pic(i)}</span>`).join('')}</span><b>${m}</b><span class="soft">${v.say}</span></button>`).join('')}</div></section>`}
+  ${fresh.length ? `<section class="wrap part"><h2>Waiting for a turn</h2><p class="soft">Pieces you haven’t worn lately, with an outfit for each.</p><div class="looks">${fresh.map(r => { const i = byId(r.id), l = last(i); return i ? `<article class="look">${board(r.pieces.map(byId).filter(Boolean))}<h3>${esc(i.name)}</h3><p class="soft">${l ? 'Last worn ' + ago(l).toLowerCase() : 'Not worn yet'}</p><div class="row"><button class="text" data-act="styleIt" data-id="${esc(i.id)}">More ways to wear it</button></div></article>` : ''; }).join('')}</div></section>` : ''}
+  ${gap ? `<section class="wrap part"><div class="panel buy"><div class="sw" style="--c:${COLOURS[gap.colour] || 'var(--badge)'}"></div><div><p class="soft">If you buy one thing</p><h2>${esc(gap.name)}</h2><p>${esc(gap.why)}</p></div><a class="btn line" href="#shopping">See what’s missing</a></div></section>` : ''}`;
+};
+
+const tabs = on => `<div class="tabs"><a href="#wardrobe"${on ? '' : ' aria-current="page"'}>Pieces</a><a href="#outfits"${on ? ' aria-current="page"' : ''}>Outfits</a></div>`;
 V.wardrobe = () => {
-  today = (today ?? buildOutfit()).map(p => byId(p.id)).filter(Boolean); if (today.length < 2) today = buildOutfit();
-  return `${S.late ? '<div class="wrap" style="margin-bottom:14px"><p class="panel">Your saved wardrobe can’t be reached right now. What you see may be out of date, and changes may not save.</p></div>' : ''}
-  ${today.length > 1 ? `<section class="hero"><div><h1>What to wear today</h1><p>${esc(today.map(p => p.name).join(', ').replace(/, ([^,]*)$/, ' and $1'))}.</p><div class="row"><button class="btn" data-act="wearToday">Wear this</button><button class="btn line" data-act="shuffle">Show me another</button></div><a class="text" href="#stylist">Dress me for an occasion</a></div>${board(today)}</section>`
-    : `<section class="hero"><div><h1>Your wardrobe starts here</h1><p>Lay a piece flat or hang it up, take a photo, and it will be cut out, tidied and filed for you.</p><div class="row"><a class="btn" href="#add">Add your first piece</a><button class="btn line" data-act="samples" data-v="">Show sample pieces</button></div></div><div class="board">${slots(mem.items.slice(0, 9)).map(([k, i]) => `<span class="${k}" style="opacity:.35">${pic(i)}</span>`).join('')}</div></section>`}
+  return `${lateNote()}<div class="wrap">${tabs(0)}</div>
   <div class="wrap"><div class="sortbar"><button class="fpill" data-act="openFilters" aria-expanded="${F.open}">${ic('sliders')}<span>Filter and sort</span><b></b><i>${ic('down')}</i></button><div class="cats" role="group" aria-label="Category"></div></div>
   <div class="panel drawer${F.open ? ' open' : ''}"><div class="bar"><input id="q" type="search" placeholder="Search name, brand, colour" aria-label="Search" value="${esc(F.q)}"><select id="sort" aria-label="Sort by">${Object.entries(SORT).map(([k, [n]]) => `<option value="${k}"${F.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div class="facets"></div><div class="row"><button class="btn" data-act="openFilters" id="show"></button><button class="text" data-act="clear">Clear all</button></div></div>
   <p class="count soft" role="status" style="margin:0 0 10px 4px"></p><div class="grid"></div></div>`;
@@ -272,7 +295,7 @@ const B = { occ: 'Everyday', temp: season() === 'Winter' ? 'Cold' : season() ===
 V.stylist = () => { const an = byId(B.anchor); if (!B.res.length && !B.state) instant();
   return `<div class="wrap two"><div class="stack panel"><h1>Stylist</h1><fieldset><legend>Where are you going?</legend><div class="chips">${Object.keys(OCCASIONS).map(o => `<button class="chip" data-act="occ" data-v="${o}" aria-pressed="${B.occ === o}">${o}</button>`).join('')}</div></fieldset><fieldset><legend>How does it feel outside?</legend><div class="chips">${Object.keys(TEMPS).map(o => `<button class="chip" data-act="temp" data-v="${o}" aria-pressed="${B.temp === o}">${o}</button>`).join('')}</div></fieldset>
   ${an ? `<div class="row"><span class="mini"><a href="#item-${esc(an.id)}">${pic(an)}</a></span><span>Built around ${esc(an.name)}</span><button class="text" data-act="unanchor">Remove</button></div>` : ''}
-  <label class="l"><span>Anything else to know</span><textarea class="field" id="note" placeholder="Rooftop dinner, lots of walking, no heels">${esc(B.note)}</textarea></label>
+  <label class="l"><span>Anything else to know</span><textarea class="field" id="note" placeholder="Rooftop dinner, lots of walking, straight from the gym">${esc(B.note)}</textarea></label>
   <label class="l"><span>About your style, used every time</span><textarea class="field" id="about" placeholder="Fits you like, colours you avoid, looks you admire">${esc(S.prefs.about)}</textarea></label>
   <div class="row">${ask ? `<button class="btn" data-act="askStylist"${B.state === 'busy' ? ' disabled' : ''}>Ask Claude to style me</button>` : ''}<button class="btn line" data-act="instant">Quick mix</button></div></div>
   <section class="stack" aria-live="polite">${B.state === 'busy' ? `<h2>Going through your wardrobe…</h2><p class="soft">This usually takes under a minute.</p><div><button class="text" data-act="stop">Stop</button></div>` : B.msg ? `<p>${esc(B.msg)}</p>` : `<p class="soft">Tap any piece to swap it for another.</p>`}<div class="looks">${B.res.map((r, n) => resultCard(r, n)).join('')}</div></section></div>`; };
@@ -282,76 +305,78 @@ const line = i => [i.id, i.category, i.type, i.name, arr(i.colors).join('/'), i.
 let ctl; const askErr = e => e.code === 'cancelled' ? '' : e.code === 'rate_limited' ? 'Claude is busy or you have reached your usage limit. Try again a little later.' : ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled'].includes(e.code) ? 'Claude isn’t allowed on this page, so only Quick mix is available.' : 'Claude could not finish that. Please try again.';
 async function askStylist() {
   ctl = new AbortController(); B.state = 'busy'; B.msg = ''; render(); const old = B.res;
-  try { const an = byId(B.anchor), r = await ask.json(`You are a thoughtful personal stylist. Put together 3 clearly different outfits using only pieces from this wardrobe.
+  try { const an = byId(B.anchor), r = await ask.json(`You are a personal stylist with a sharp eye for smart casual, considered streetwear and training kit. Put together 3 clearly different outfits, each with its own mood, using only pieces from this wardrobe.
 Occasion: ${B.occ}. Weather: ${B.temp}. Season: ${season()}.${B.note ? ` Extra: ${B.note}.` : ''}${an ? ` Every outfit must include ${an.id}.` : ''}
 About the wearer: ${S.prefs.about || 'nothing noted'}.
-Each outfit needs something for the top and bottom (or a dress) and shoes, plus layers, bag or accessories when they help. Mind colour, proportion, formality and warmth, and favour pieces that are not worn often when they suit. If the wardrobe cannot fully meet the occasion, say so honestly in "tip".
+Each outfit needs something for the top and bottom (or a dress) and shoes, plus layers, bag or accessories when they help. For the gym use only training clothes. Mind colour, proportion, formality and warmth; an all-black outfit is fine when texture or shape gives it interest, and favour pieces that are not worn often when they suit. If the wardrobe cannot fully meet the occasion, say so honestly in "tip".
 Wardrobe (id | category | kind | name | colours | pattern | material | seasons | styles | warmth 1-3 | wear):
 ${free().map(line).join('\n').slice(0, 60000)}
 Reply with only JSON: {"outfits":[{"title": 2 to 4 words in sentence case, "pieces":[ids], "why": one or two plain sentences on why it works, "tip": one short sentence on how to wear it}]}`, { signal: ctl.signal, cache: false });
     const out = (r.outfits || []).map(o => ({ title: String(o.title || 'Outfit'), why: String(o.why || ''), tip: String(o.tip || ''), pieces: [...new Set(arr(o.pieces))].filter(byId) })).filter(o => o.pieces.length > 1);
     if (!out.length) throw { code: 'invalid_json' }; B.res = out;
   } catch (e) { B.res = old; B.msg = askErr(e); if (/allowed/.test(B.msg)) ask = null; } B.state = 'done'; soft(); }
-function swapIn(ids, id) { const it = byId(id), line = free().filter(i => i.category === it.category); const nx = line[(line.findIndex(i => i.id === id) + 1) % line.length]; if (!nx || nx.id === id) { toast(`No other ${it.category.toLowerCase()} to swap in yet.`); return ids; } return ids.map(x => x === id ? nx.id : x); }
+function swapIn(ids, id) { const it = byId(id), gym = ids === now()?.ids && now().mood === 'Gym', line = free().filter(i => i.category === it.category && (!gym || arr(i.styles).includes('Sporty'))); const nx = line[(line.findIndex(i => i.id === id) + 1) % line.length]; if (!nx || nx.id === id) { toast(`No other ${it.category.toLowerCase()} to swap in yet.`); return ids; } return ids.map(x => x === id ? nx.id : x); }
 
 /* ---------- saved outfits ---------- */
 const outfitCard = o => { const p = arr(o.pieces).map(byId).filter(Boolean); return `<article class="look">${board(p)}<h3>${esc(o.title)}</h3>${o.why ? `<p class="soft">${esc(o.why)}</p>` : ''}<p class="soft small">${arr(o.worn).length ? `Worn ${plural(arr(o.worn).length, 'time')}, last ${ago(arr(o.worn).slice().sort().pop()).toLowerCase()}` : 'Not worn yet'}</p><div class="row"><button class="btn line" data-act="wearO" data-id="${esc(o.id)}">Wear today</button><button class="text" data-act="delO" data-id="${esc(o.id)}">Remove</button></div></article>`; };
-V.outfits = () => `<div class="wrap stack" style="padding-block:14px 60px"><div class="row"><h1 style="margin-right:auto">Outfits</h1><a class="btn" href="#stylist">Make an outfit</a></div>${S.outfits.length ? `<div class="looks">${S.outfits.map(outfitCard).join('')}</div>` : `<div class="hero"><div><h2>Save the combinations that work</h2><p>Outfits you keep from the stylist are filed here, ready for a rushed morning.</p></div>${board(today?.length ? today : buildOutfit())}</div>`}</div>`;
+V.outfits = () => `<div class="wrap">${tabs(1)}<div class="stack" style="padding-block:20px 60px">${S.outfits.length ? `<div class="row"><a class="btn" href="#stylist">Make an outfit</a></div><div class="looks">${S.outfits.map(outfitCard).join('')}</div>` : `<div class="hero" style="margin:0"><div><h2>Save the combinations that work</h2><p>Outfits you keep are filed here, ready for a rushed morning.</p><div class="row"><a class="btn" href="#stylist">Make an outfit</a></div></div>${board(buildOutfit())}</div>`}</div></div>`;
 
 /* ---------- shopping ---------- */
-const has = (c, re, n = 1) => all().filter(i => i.category === c && (!re || re.test([i.name, i.type, ...arr(i.colors)].join(' ')))).length >= n;
+const own = () => S.items.length ? S.items : all(); // samples never count as owned once there are real pieces
+const has = (c, re, n = 1) => own().filter(i => i.category === c && (!re || re.test([i.name, i.type, ...arr(i.colors)].join(' ')))).length >= n;
 const ESS = [
+  ['Training top', 'Tops', 'Black', () => own().some(i => i.category === 'Tops' && arr(i.styles).includes('Sporty')), 'You train a lot, and nothing here is a gym top yet. Look for a quick-dry one.'],
+  ['Training shorts or joggers', 'Bottoms', 'Black', () => own().some(i => i.category === 'Bottoms' && arr(i.styles).includes('Sporty')), 'Completes a gym outfit, and slim joggers also work for streetwear.'],
+  ['Slim dark trousers', 'Bottoms', 'Black', () => has('Bottoms', /trouser|chino|jeans?|slack/i), 'The quickest way from a T-shirt and trainers to smart casual.'],
+  ['Clean overshirt', 'Outerwear', 'Black', () => has('Outerwear', /overshirt|shacket|bomber|blazer/i), 'Smart enough for work, and good over a hoodie at the weekend.'],
   ['White shirt', 'Tops', 'White', () => has('Tops', /shirt.*white|white.*shirt/i), 'Works under a blazer, over a tee, or on its own.'],
-  ['Plain white T-shirt', 'Tops', 'White', () => all().some(i => i.category === 'Tops' && /t-shirt|tee/i.test(i.type + i.name) && arr(i.colors)[0] === 'White' && i.pattern === 'Plain'), 'The layer that goes under almost everything you own.'],
+  ['Plain white T-shirt', 'Tops', 'White', () => own().some(i => i.category === 'Tops' && /t-shirt|tee/i.test(i.type + i.name) && arr(i.colors)[0] === 'White' && i.pattern === 'Plain'), 'The layer that goes under almost everything you own.'],
   ['Dark jeans', 'Bottoms', 'Navy', () => has('Bottoms', /jeans?.*(navy|black|indigo|dark)|(navy|black|indigo|dark).*jeans?/i), 'Dresses up further than mid-blue denim does.'],
-  ['Tailored trousers', 'Bottoms', 'Grey', () => has('Bottoms', /trouser|chino|slack/i), 'Covers work and dinners with the tops you have.'],
   ['Light rain jacket', 'Outerwear', 'Beige', () => has('Outerwear', /rain|trench|mac\b|shell|parka/i), 'None of your outer layers is made for rain.'],
-  ['Winter coat', 'Outerwear', 'Camel', () => all().some(i => i.category === 'Outerwear' && warm(i) === 3), 'The piece everyone sees from November to March.'],
+  ['Winter coat', 'Outerwear', 'Camel', () => own().some(i => i.category === 'Outerwear' && warm(i) === 3), 'The piece everyone sees from November to March.'],
   ['Blazer', 'Outerwear', 'Navy', () => has('Outerwear', /blazer|suit|sport coat/i), 'Makes jeans and a tee suitable for dinner.'],
   ['Fine-knit jumper', 'Knitwear', 'Grey', () => has('Knitwear', /jumper|sweater|roll|crew|merino|cashmere/i), 'Layers under a coat without bulk.'],
   ['Smart leather shoes', 'Shoes', 'Brown', () => has('Shoes', /loafer|derby|oxford|brogue|boot|heel|pump/i), 'Trainers only go so far at work and weddings.'],
   ['Leather belt', 'Accessories', 'Brown', () => has('Accessories', /belt/i), 'Finishes trousers and jeans, and ties in with leather shoes.'],
-  ['Something for evenings', 'Dresses', 'Black', () => all().some(i => arr(i.styles).includes('Evening') && ['Dresses', 'Tops', 'Outerwear'].includes(i.category)), 'You have no dress, top or jacket marked for evening.']];
+  ['Something for evenings', 'Tops', 'Black', () => own().some(i => arr(i.styles).includes('Evening') && ['Dresses', 'Tops', 'Outerwear'].includes(i.category)), 'Nothing you own is marked for evening yet.']];
+const gapsNow = () => G.gaps ?? ESS.filter(e => !e[3]()).slice(0, 5).map(([name, category, colour, , why]) => ({ name, category, colour, why, pairs: [] }));
 const G = { gaps: null, sum: '', state: '', msg: '' };
-V.shopping = () => { const A = all(), max = Math.max(1, ...CATS.map(c => A.filter(i => i.category === c).length)), un = A.filter(i => !arr(i.wears).length);
-  const gaps = G.gaps ?? ESS.filter(e => !e[3]()).slice(0, 5).map(([name, category, colour, , why]) => ({ name, category, colour, why, pairs: [] }));
-  return `<div class="wrap two"><div class="stack panel"><h1>Shopping</h1><div class="stack" style="gap:12px"><h3>What you own</h3><div class="bars">${CATS.map(c => { const n = A.filter(i => i.category === c).length; return `<div><span>${c}</span><span><i style="width:${Math.max(n ? 2 : 0, 100 * n / max)}%"></i></span><span>${n}</span></div>`; }).join('')}</div></div>${un.length ? `<div class="stack" style="gap:8px"><h3>Not worn yet</h3><p class="soft">Worth a try before buying something similar.</p><div class="mini" style="flex-wrap:wrap">${un.slice(0, 8).map(i => `<a href="#item-${esc(i.id)}" title="${esc(i.name)}">${pic(i)}</a>`).join('')}</div></div>` : ''}</div>
+V.shopping = () => { const A = own(), max = Math.max(1, ...CATS.map(c => A.filter(i => i.category === c).length)), un = A.filter(i => !arr(i.wears).length);
+  const gaps = gapsNow();
+  return `<div class="wrap two"><div class="stack panel"><h1>Shop</h1><div class="stack" style="gap:12px"><h3>What you own</h3><div class="bars">${CATS.filter(c => c !== 'Dresses' || A.some(i => i.category === c)).map(c => { const n = A.filter(i => i.category === c).length; return `<div><span>${c}</span><span><i style="width:${Math.max(n ? 2 : 0, 100 * n / max)}%"></i></span><span>${n}</span></div>`; }).join('')}</div></div>${un.length ? `<div class="stack" style="gap:8px"><h3>Not worn yet</h3><p class="soft">Worth a try before buying something similar.</p><div class="mini" style="flex-wrap:wrap">${un.slice(0, 8).map(i => `<a href="#item-${esc(i.id)}" title="${esc(i.name)}">${pic(i)}</a>`).join('')}</div></div>` : ''}</div>
   <div class="stack" style="gap:14px"><section class="panel"><div class="row" style="margin-bottom:12px"><h2 style="margin-right:auto">What’s missing</h2>${ask ? `<button class="btn" data-act="review"${G.state === 'busy' ? ' disabled' : ''}>${G.state === 'busy' ? 'Reviewing…' : 'Ask Claude to review'}</button>` : ''}</div><p class="soft" style="padding-bottom:14px">${esc(G.msg || G.sum || (gaps.length ? 'A first pass against a short list of wardrobe basics. Skip whatever isn’t you.' : 'You have the usual basics covered.'))}</p>${gaps.map((g, n) => gapRow(g, n)).join('')}</section>
   <section class="panel"><h2 style="margin-bottom:12px">Shopping list</h2><form id="wishform" class="row" style="padding-bottom:18px"><input class="field" id="wish" style="flex:1 1 200px" placeholder="Add something you’re looking for" aria-label="Add to shopping list" required><button class="btn line">Add</button></form>${S.wishes.length ? S.wishes.map(w => `<div class="gap${w.bought ? ' done' : ''}"><div class="sw" style="--c:${COLOURS[w.colour] || 'var(--tile)'}"></div><div><h3>${esc(w.name)}</h3><p class="soft">${esc(w.why || '')}</p></div><div class="row end"><button class="text" data-act="bought" data-id="${esc(w.id)}">${w.bought ? 'Still looking' : 'Bought it'}</button><button class="text" data-act="delW" data-id="${esc(w.id)}">Remove</button></div></div>`).join('') : '<p class="soft">Nothing on the list. Add one of the suggestions above, or type your own.</p>'}</section></div></div>`; };
-const gapRow = (g, n) => { const on = S.wishes.some(w => w.name === g.name); return `<div class="gap"><div class="sw" style="--c:${COLOURS[g.colour] || 'var(--tile)'}"></div><div><h3>${esc(g.name)}</h3><p>${esc(g.why)}</p>${g.pairs.length ? `<div class="row"><span class="soft small">Goes with</span><span class="mini">${g.pairs.map(byId).filter(Boolean).slice(0, 5).map(i => `<a href="#item-${esc(i.id)}" title="${esc(i.name)}">${pic(i)}</a>`).join('')}</span></div>` : ''}</div><div class="end"><button class="btn line" data-act="want" data-n="${n}"${on ? ' disabled' : ''}>${on ? 'On your list' : 'Add to list'}</button></div></div>`; };
+const gapRow = (g, n) => { const on = S.wishes.some(w => w.name === g.name); return `<div class="gap"><div class="sw" style="--c:${COLOURS[g.colour] || 'var(--tile)'}"></div><div><h3>${esc(g.name)}</h3><p>${esc(g.why)}</p>${g.price ? `<p class="soft small">Estimated price: ${esc(g.price)}</p>` : ''}${g.pairs.length ? `<div class="row"><span class="soft small">Goes with</span><span class="mini">${g.pairs.map(byId).filter(Boolean).slice(0, 5).map(i => `<a href="#item-${esc(i.id)}" title="${esc(i.name)}">${pic(i)}</a>`).join('')}</span></div>` : ''}</div><div class="end"><button class="btn line" data-act="want" data-n="${n}"${on ? ' disabled' : ''}>${on ? 'On your list' : 'Add to list'}</button></div></div>`; };
 async function review() { G.state = 'busy'; G.msg = ''; render();
-  try { const r = await ask.json(`You are an honest personal stylist who wants the wearer to buy less and better. Review this wardrobe and name up to 5 missing pieces that would open up the most new outfits with what is already there. Skip anything close to what they own. If the wardrobe is small, focus on foundations.
+  try { const r = await ask.json(`You are an honest personal stylist who looks for the best value: good versions at high-street prices, never luxury for its own sake. Review this wardrobe and name up to 5 missing pieces that would open up the most new outfits with what is already there. Skip anything close to what they own. If the wardrobe is small, focus on foundations.
 About the wearer: ${S.prefs.about || 'nothing noted'}.
 Wardrobe (id | category | kind | name | colours | pattern | material | seasons | styles | warmth | wear):
-${all().map(line).join('\n').slice(0, 60000)}
-Reply with only JSON: {"summary": two plain sentences on what the wardrobe does well and where it is thin, "gaps":[{"name": specific piece in sentence case, "category": one of ${CATS.join('|')}, "colour": one of ${Object.keys(COLOURS).join('|')}, "why": one or two sentences, "pairs":[2 to 5 ids it goes with]}]} with the most useful first.`, { cache: false });
-    G.gaps = (r.gaps || []).slice(0, 6).map(g => ({ name: String(g.name || ''), category: pick(g.category, CATS) || '', colour: pick(g.colour, Object.keys(COLOURS)) || '', why: String(g.why || ''), pairs: arr(g.pairs) })).filter(g => g.name); G.sum = String(r.summary || '');
+${own().map(line).join('\n').slice(0, 60000)}
+Reply with only JSON: {"summary": two plain sentences on what the wardrobe does well and where it is thin, "gaps":[{"name": specific piece in sentence case, "category": one of ${CATS.join('|')}, "colour": one of ${Object.keys(COLOURS).join('|')}, "why": one or two sentences including what to look for, "price": a rough high-street price range in euros such as "€30 to €50", "pairs":[2 to 5 ids it goes with]}]} with the most useful first.`, { cache: false });
+    G.gaps = (r.gaps || []).slice(0, 6).map(g => ({ name: String(g.name || ''), category: pick(g.category, CATS) || '', colour: pick(g.colour, Object.keys(COLOURS)) || '', why: String(g.why || ''), price: String(g.price || ''), pairs: arr(g.pairs) })).filter(g => g.name); G.sum = String(r.summary || '');
   } catch (e) { G.msg = askErr(e); if (/allowed/.test(G.msg)) ask = null; } G.state = ''; soft(); }
 
-/* ---------- design directions ---------- */
-V.design = () => `<div class="wrap" style="padding-top:14px"><h1>Colours and type</h1><p class="soft" style="max-width:62ch;margin-top:10px">Four moods for the same wardrobe. Pick one and the whole site changes; your choice is remembered.</p><div class="dir">${LOOKS.map(l => { const on = document.documentElement.dataset.look === l.id, v = l.pal; return `<article style="--bg:${v[0]};--card:${v[1]};--line:${v[2]};--ink:${v[4]};--accent:${v[3]};--soft:${v[4]};--on:#fff;--head:${l.font};--body:${l.id === 'salon' ? 'Jost,sans-serif' : l.font};--hw:${l.hw}"><div class="pic">${pic(samples.find(s => s.id === l.s))}</div><div class="tx"><div><h2>${l.name}</h2><p>${l.like}</p></div><p>${l.why}</p><div class="pal">${v.map(c => `<i style="--c:${c}" title="${c}"></i>`).join('')}</div><button class="btn" data-act="look" data-v="${l.id}"${on ? ' disabled' : ''}>${on ? 'In use' : 'Use ' + l.name}</button></div></article>`; }).join('')}</div></div>`;
-
 /* ---------- routing and events ---------- */
-const route = () => { const h = location.hash.slice(1) || 'wardrobe'; return h.startsWith('item-') ? ['item', h.slice(5)] : V[h] ? [h] : ['wardrobe']; };
+const route = () => { const h = location.hash.slice(1) || 'today'; return h.startsWith('item-') ? ['item', h.slice(5)] : V[h] ? [h] : ['today']; };
 function render() {
-  const [r, a] = route(), m = $('#main'); if (!S.ready && r !== 'design') return;
-  m.innerHTML = V[r](a) + `<footer class="wrap">${r === 'wardrobe' && !showSamples() ? '<button class="text" data-act="samples" data-v="">Show sample pieces</button>' : 'Garde-robe. Your photos and lists are stored with this page and are visible only to you until you share it.'}</footer>`;
+  const [r, a] = route(), m = $('#main'); if (!S.ready) return;
+  m.innerHTML = V[r](a) + `<footer class="wrap">${['today', 'wardrobe'].includes(r) && !showSamples() ? '<button class="text" data-act="samples" data-v="">Show sample pieces</button>' : 'Garde-robe. Your photos and lists are stored with this page and are visible only to you until you share it.'}</footer>`;
   if (r === 'wardrobe') drawGrid(); if (r === 'add') drawQueue();
-  $('#helper').hidden = hushed || r !== 'wardrobe'; $('#note').hidden = !showSamples() || !['wardrobe', 'stylist'].includes(r); $('#note span').textContent = S.items.length ? 'Sample pieces are mixed in with yours' : 'You’re browsing sample pieces';
-  $$('nav a').forEach(x => x.hash.slice(1) === (r === 'item' ? 'wardrobe' : r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+  $('#note').hidden = !showSamples() || !['today', 'wardrobe', 'stylist'].includes(r); $('#note span').textContent = S.items.length ? 'Sample pieces are mixed in with yours' : 'You’re browsing sample pieces';
+  $$('nav a').forEach(x => x.hash.slice(1) === (['item', 'outfits'].includes(r) ? 'wardrobe' : r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
 }
-let hushed = false;
-addEventListener('hashchange', () => { $('nav').classList.remove('open'); $('#menu').setAttribute('aria-expanded', false); render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 async function logWear(pieces) { const d = day(), todo = pieces.filter(i => !arr(i.wears).includes(d)); let ok = true; for (const i of todo) ok = await save('items', { ...i, wears: [...arr(i.wears), d] }) && ok; if (ok) toast(todo.length ? `${plural(todo.length, 'piece')} marked as worn today` : 'Already marked as worn today', todo.length ? 'Undo' : '', async () => { for (const t of todo) { const i = byId(t.id); if (i) await save('items', { ...i, wears: arr(i.wears).filter(x => x !== d) }); } }); return ok; }
 const flip = (a, v) => a.includes(v) ? a.filter(x => x !== v) : [...a, v];
 
 const act = {
   cat: d => { F.cat = d.v; drawGrid(); }, facet: d => { F[d.k] = flip(F[d.k], d.v); drawGrid(); }, favOnly: () => { F.fav = !F.fav; drawGrid(); }, status: d => { F.status = F.status === d.v ? '' : d.v; drawGrid(); },
   clear: () => { Object.assign(F, { cat: '', seasons: [], styles: [], colors: [], q: '', fav: false, status: '' }); $('#q').value = ''; drawGrid(); }, openFilters: () => { F.open = !F.open; $('.drawer').classList.toggle('open', F.open); $('.fpill').setAttribute('aria-expanded', F.open); if (!F.open || $('.sortbar').getBoundingClientRect().top < 90) scrollTo(0, $('.sortbar').parentNode.offsetTop - 78); },
-  menu: (d, b) => { const o = $('nav').classList.toggle('open'); b.setAttribute('aria-expanded', o); }, hush: () => { hushed = true; $('#helper').hidden = true; },
+  mood: d => { const ids = now()?.mood === d.v ? now().ids : (tiles[d.v] ?? moodFit(d.v)); setNow(d.v, ids); render(); scrollTo(0, 0); },
   search: () => { F.open = true; if (route()[0] !== 'wardrobe') { history.replaceState(null, '', '#wardrobe'); } render(); scrollTo(0, $('.sortbar').parentNode.offsetTop - 78); $('#q').focus({ preventScroll: true }); },
-  fav: d => { const i = byId(d.id); save('items', { ...i, fav: !i.fav }); }, samples: d => { today = null; B.res = []; savePrefs({ hideSamples: !!d.v }); render(); },
-  shuffle: () => { const k = today.map(i => i.id).join(); for (let n = 0; n < 8 && today.map(i => i.id).join() === k; n++) today = buildOutfit(); const y = scrollY; render(); scrollTo(0, y); }, wearToday: () => logWear(today),
+  fav: d => { const i = byId(d.id); save('items', { ...i, fav: !i.fav }); }, samples: d => { B.res = []; savePrefs({ hideSamples: !!d.v }); render(); },
+  shuffle: () => { const t = now(), k = arr(t.ids).slice().sort().join(); let ids = t.ids; for (let n = 0; n < 12 && ids.slice().sort().join() === k; n++) ids = moodFit(t.mood); if (ids.slice().sort().join() === k) return toast('That is the only combination for this mood so far.'); setNow(t.mood, ids); const y = scrollY; render(); scrollTo(0, y); },
+  wearToday: () => logWear(now().ids.map(byId).filter(Boolean)), keepToday: async () => { const t = now(); if (await save('outfits', { id: newId(), title: t.mood, why: '', pieces: t.ids, worn: [], created: Date.now() })) toast('Outfit saved', 'See outfits', () => { location.hash = 'outfits'; }); },
   wear: async d => { const i = byId(d.id), t = day(), on = arr(i.wears).includes(t); if (on) await save('items', { ...i, wears: arr(i.wears).filter(x => x !== t) }); else await logWear([i]); },
   styleIt: d => { B.anchor = d.id; B.state = ''; B.res = []; location.hash = 'stylist'; }, unanchor: () => { B.anchor = ''; B.state = ''; B.res = []; render(); },
   edit: d => { const i = byId(d.id); editDetails(i, n => save('items', n)); }, close: () => { $('#dlg').onclick = null; $('#dlg').close(); },
@@ -362,20 +387,19 @@ const act = {
   saveQ: d => saveQ(qOf(d.k)).then(ok => ok && toast('Added to your wardrobe', 'See it', () => { location.hash = 'wardrobe'; })), saveAll: async () => { let n = 0; for (const q of Q.filter(q => q.state === 'ready')) { if (await saveQ(q)) n++; else break; } if (n) toast(`${plural(n, 'piece')} added`, 'See them', () => { location.hash = 'wardrobe'; }); },
   dropQ: d => { Q = Q.filter(q => q.k !== +d.k); drawQueue(); }, editQ: d => { const q = qOf(d.k); editDetails(q.item, n => { q.item = n; q.msg = ''; q.ver++; drawQueue(); }); }, retouchQ: d => { const q = qOf(d.k); retouch({ ...q.ph, rough: isRough(q.item) }, ph => { q.ph = ph; preview(q); drawQueue(); }); },
   occ: d => { B.occ = d.v; if (B.state !== 'busy') instant(); render(); }, temp: d => { B.temp = d.v; if (B.state !== 'busy') instant(); render(); }, instant: () => { instant(); render(); }, askStylist, stop: () => ctl?.abort(),
-  swap: d => { const r = B.res[+d.look.slice(1)]; r.pieces = swapIn(r.pieces, d.id); r.kept = false; r.why = r.tip = ''; const y = scrollY; render(); scrollTo(0, y); },
+  swap: d => { if (d.look === 'today') { const t = now(), ids = swapIn(t.ids, d.id); if (ids !== t.ids) { setNow(t.mood, ids); const y = scrollY; render(); scrollTo(0, y); } return; } const r = B.res[+d.look.slice(1)]; r.pieces = swapIn(r.pieces, d.id); r.kept = false; r.why = r.tip = ''; const y = scrollY; render(); scrollTo(0, y); },
   keep: async d => { const r = B.res[d.n]; if (await save('outfits', { id: newId(), title: r.title, why: r.why || '', pieces: r.pieces, worn: [], created: Date.now() })) { r.kept = true; render(); toast('Outfit saved', 'See outfits', () => { location.hash = 'outfits'; }); } },
   wearR: d => logWear(B.res[d.n].pieces.map(byId).filter(Boolean)), wearO: async d => { const o = S.outfits.find(x => x.id === d.id); if (await logWear(arr(o.pieces).map(byId).filter(Boolean)) && !arr(o.worn).includes(day())) save('outfits', { ...o, worn: [...arr(o.worn), day()] }); },
   delO: async d => { const o = S.outfits.find(x => x.id === d.id); if (await remove('outfits', o)) toast('Outfit removed', 'Undo', () => save('outfits', o)); },
-  review, want: d => { const g = (G.gaps ?? ESS.filter(e => !e[3]()).slice(0, 5).map(([name, , colour, , why]) => ({ name, colour, why })))[d.n]; save('wishes', { id: newId(), name: g.name, colour: g.colour, why: g.why, bought: false, created: Date.now() }); },
+  review, want: d => { const g = gapsNow()[d.n]; save('wishes', { id: newId(), name: g.name, colour: g.colour, why: g.why, bought: false, created: Date.now() }); },
   bought: d => { const w = S.wishes.find(x => x.id === d.id); save('wishes', { ...w, bought: !w.bought }); }, delW: async d => { const w = S.wishes.find(x => x.id === d.id); if (await remove('wishes', w)) toast('Removed from your list', 'Undo', () => save('wishes', w)); },
-  look: async d => { await savePrefs({ look: d.v }); render(); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act[b.dataset.act]?.(b.dataset, b); });
 document.addEventListener('input', e => { const t = e.target; if (t.id === 'q') { F.q = t.value.trim(); drawGrid(); } if (t.dataset.q) answer(t); if (t.id === 'note') B.note = t.value.slice(0, 600); });
-document.addEventListener('change', e => { const t = e.target; if (t.id === 'sort') { F.sort = t.value; drawGrid(); } if (t.id === 'status') { const i = byId(t.dataset.id); t.blur(); save('items', { ...i, status: t.value }); } if (t.id === 'files') { addFiles(t.files); t.value = ''; } if (t.id === 'about') savePrefs({ about: t.value.slice(0, 1500) }); });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'sort') { F.sort = t.value; drawGrid(); } if (t.id === 'feel') { B.temp = t.value; t.blur(); const n = now(); if (n) setNow(n.mood, moodFit(n.mood)); render(); } if (t.id === 'status') { const i = byId(t.dataset.id); t.blur(); save('items', { ...i, status: t.value }); } if (t.id === 'files') { addFiles(t.files); t.value = ''; } if (t.id === 'about') savePrefs({ about: t.value.slice(0, 1500) }); });
 document.addEventListener('submit', e => { if (e.target.id === 'wishform') { e.preventDefault(); const t = $('#wish'), v = t.value.trim(); t.blur(); if (v) save('wishes', { id: newId(), name: v.slice(0, 120), why: '', colour: '', bought: false, created: Date.now() }).then(ok => ok && render()); } });
 for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, e => { e.preventDefault(); $('#drop')?.classList.toggle('over', ev === 'dragover'); if (ev === 'drop' && e.dataTransfer?.files.length) { if (route()[0] !== 'add') location.hash = 'add'; const f = [...e.dataTransfer.files]; setTimeout(() => addFiles(f), 60); } });
 // keep filters and the stylist brief through a page update
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ F, B: { occ: B.occ, temp: B.temp, note: B.note, anchor: B.anchor } }));
-const start = d => { if (d?.F) Object.assign(F, d.F); if (d?.B) Object.assign(B, d.B); applyLook(); connect(); };
+const start = d => { if (d?.F) Object.assign(F, d.F); if (d?.B) Object.assign(B, d.B); connect(); };
 hot?.ready ? hot.ready(start) : start(hot?.data);
