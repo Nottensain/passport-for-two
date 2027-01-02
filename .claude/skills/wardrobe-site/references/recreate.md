@@ -78,6 +78,16 @@ Tell the owner that folds are invented and lengths are nominal, and ask which pi
 - Leave the label unreadable or its tab blank where the photo is unreadable; don't guess a size.
 - Black cloth needs more sheen (`sheen` .30, `rough` .62) and folds about twice as deep as pale cloth, or it renders as a flat silhouette.
 
+Options in `C`: `half` widens the canvas for oversized sleeves, `roll=0` with `cuffst` gives a flat stitched cuff, `hem` with two near-equal numbers is straight, `band`/`bband`/`rib` set a wide ribbed collar, `label` takes `dark=1` for light letters on black tape. `side` is (y, half-width), not the other way round; swapped numbers pinch the underarm. A shirt photographed from the hem end looks wider at the bottom than it is, so narrow the hem before using it.
+
+Black cloth photographed by a window comes out navy. Do not add black tops to the hue-correction list in `develop.py`; it made them look navy.
+
+## Fine knitwear
+
+`python3 tools/knit.py <name>`, then `studio.py <name> 64 1.15` (about 100 s) and `develop.py`. It builds ribbed hem and cuffs, gathers above them, a stand collar and a half zip. The owner's sleeves are usually folded in the photo: measure their length along the arm and re-hang them at the sides with `outer` and `inner`.
+
+Very dark colours need dither before they are stored as whole numbers, or they turn blotchy (already in `knit.py`). When the owner names a colour the photo hides, such as a brown that looks black, sample the close-up taken in the best light and trust their word.
+
 ## Shoes
 
 `python3 tools/shoe.py vans|puma photo.jpg` takes about 30 s and needs no Blender. Shoes don't crease like cloth, so the sharp side photo is already the best source of suede, mesh and logos. Retouch it; don't rebuild it in 3D.

@@ -24,7 +24,7 @@ To update the page: `get_artifact` for the live version, then `publish_files` wi
 
 Collections `items`, `outfits`, `wishes`, and the document `settings/main`.
 
-Item fields: `name`, `brand`, `size`, `material`, `notes`, `price`, `bought`, `category`, `type`, `colors` (names from the site's list), `hex`, `pattern`, `seasons`, `styles`, `warmth` 1 to 3, `place` (city; empty means home), `suit` (same text joins suit halves), `status`, `wears` (dates), `fav`, `rot`, `bright`, `tidy`, `created`.
+Item fields: `name`, `brand`, `size`, `material`, `notes`, `price`, `qty` (how many identical ones they own, missing means 1; one tile, never duplicates), `bought`, `category`, `type`, `colors` (names from the site's list), `hex`, `pattern`, `seasons`, `styles`, `warmth` 1 to 3, `place` (city; empty means home), `suit` (same text joins suit halves), `status`, `wears` (dates), `fav`, `rot`, `bright`, `tidy`, `created`.
 
 Picture fields hold asset ids:
 - `img`: the picture shown

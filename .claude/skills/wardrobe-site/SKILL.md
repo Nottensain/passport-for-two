@@ -46,10 +46,10 @@ A rebuilt picture is a recreation, so say so. Say which parts come from their ph
 
 ## Where things stand and what is next
 
-Working: the site, uploads with cut-out and smoothing, seven moods plus free text, suits whole or split, three cities, weather, packing, missing types, and 3D recreation of trousers and T-shirts, and studio retouching of shoes.
+Working: the site, uploads with cut-out and smoothing, seven moods plus free text, suits whole or split, three cities, weather, packing, missing types, and 3D recreation of trousers, T-shirts and fine knitwear, a count for pieces owned more than once, and studio retouching of shoes.
 
 Not built yet:
-- Recreation for other garments. Trousers, T-shirts and shoes have tools. Button shirts, knitwear and jackets do not; start from `tee.py`.
+- Recreation for other garments. Trousers, T-shirts, fine knitwear and shoes have tools. Button shirts and jackets do not; start from `knit.py` for long sleeves or `tee.py` for short ones.
 - One settings file per garment. Measurements still sit inside the Python tools.
 - Access from a locked-down work laptop. The company network probably blocks the host; a small test page was offered.
 - A final name for the site.
