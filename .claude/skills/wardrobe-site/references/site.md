@@ -6,7 +6,7 @@
 
 ## Look
 
-Chosen from two references the owner liked, a soft warm shoe shop and a stark brand-first fashion retailer, and merged into one: warm off-white ground, white cards, small brand-first type in Hanken Grotesk, lots of space, round buttons, pill filters, colour dots. Two or three switchable looks were tried and dropped; one confident look is better.
+Chosen from two references the owner liked, a soft warm shoe shop and a stark brand-first fashion retailer, and merged into one: warm off-white ground, white cards, tall sharp titles in Imbue (about 1.4 times the size a normal face would need, since it is narrow) over small Instrument Sans, lots of space, round buttons, pill filters, colour dots. Two or three switchable looks were tried and dropped; one confident look is better.
 
 - Homepage asks for the look of the day and answers with one outfit. It is not a dashboard.
 - Four menu items: Today, Wardrobe, Stylist, Shop. On a phone they are a bottom bar with Add in the middle.
@@ -45,3 +45,5 @@ Writes go through `save()` in `app.js`, one at a time per document. It replaces 
 - New capability or connector names must be in the declaration, or calls fail with `not_in_manifest`.
 
 Safari on iPhone ignores `height:100%` on an image inside a box sized by `aspect-ratio`, so tall garments spill over their names. Chrome hides this. Pin such images with `position:absolute;inset:0;padding:inherit`.
+
+Hanken Grotesk everywhere came first; the owner asked for type that is "cooler but sophisticated". Keep Imbue to titles, tabs, the logo and big figures: below about 24px its thin strokes vanish.
