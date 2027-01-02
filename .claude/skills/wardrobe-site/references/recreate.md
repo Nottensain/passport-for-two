@@ -1,6 +1,6 @@
 # Creased garment to studio picture
 
-Six steps, tools in `wardrobe/tools/` (or `assets/site/tools/`). Trousers only for now.
+Tools in `wardrobe/tools/` (or `assets/site/tools/`). Trousers take six steps; T-shirts take three (see "T-shirts").
 
 ## What was tried, so you can skip it
 
@@ -61,6 +61,16 @@ Put `-real.png` and `-v3.png` side by side, then view the top third at full size
 
 Tell the owner that folds are invented and lengths are nominal, and ask which piece looks least like the real one.
 
+## T-shirts
+
+`python3 tools/tee.py <name>`, then `studio.py` and `develop.py` as above. No straightening is needed: read points off the flat photo and put them in table `C` of `tee.py`.
+
+- Measure from where collar meets shoulder, in cm, right half only; average the two sides, since one sleeve is usually twisted. Without a ruler in the photo, set the scale from a chest width that suits the size, and say that lengths are estimates.
+- Points: shoulder, armhole `seam`, the two ends of the `cuff`, `side`, `hem` (height at the side seam, then at the centre). Take about 5% off the width below the armpit, since cloth lies wider than it hangs.
+- Details: `neck`, `drop`, `back`, `band`, `roll` (turned-up sleeve), `stitch` lines above the hem, `label` with its text.
+- Leave the label unreadable or its tab blank where the photo is unreadable; don't guess a size.
+- Black cloth needs more sheen (`sheen` .30, `rough` .62) and folds about twice as deep as pale cloth, or it renders as a flat silhouette.
+
 ## For other garments
 
-Keep the order: measure from their photo, take cloth from a close-up, place details in cm, build a surface, light it the same way, then return to the measured colour. `studio.py` and the colour part of `develop.py` are not trouser-specific. Use the same lighting for every garment, because consistent light is what makes the page look like one shop.
+Keep the order: measure from their photo, take cloth from a close-up, place details in cm, build a surface (`puff` in `tee.py` inflates any outline into a soft volume, so start jackets, shirts and knitwear from `tee.py`), light it the same way, then return to the measured colour. `studio.py` and the colour part of `develop.py` are not trouser-specific. Use the same lighting for every garment, because consistent light is what makes the page look like one shop.

@@ -15,8 +15,8 @@ try:m.use_nodes=True
 except Exception:pass
 nt=m.node_tree;bs=next(x for x in nt.nodes if x.type=='BSDF_PRINCIPLED')
 tx=nt.nodes.new('ShaderNodeTexImage');tx.image=img('a',alb,'sRGB');nt.links.new(tx.outputs[0],bs.inputs['Base Color'])
-rm=np.dstack([np.where(mat==1,70,np.where(mat==2,85,225)),np.where(mat==1,255,0),np.where(mat==0,255,0)]);t2=nt.nodes.new('ShaderNodeTexImage');t2.image=img('r',rm,'Non-Color');sp=nt.nodes.new('ShaderNodeSeparateColor');nt.links.new(t2.outputs[0],sp.inputs[0])
-nt.links.new(sp.outputs[0],bs.inputs['Roughness']);nt.links.new(sp.outputs[1],bs.inputs['Metallic']);mu=nt.nodes.new('ShaderNodeMath');mu.operation='MULTIPLY';mu.inputs[1].default_value={'herring':.35,'grey':.22}.get(n,.14);nt.links.new(sp.outputs[2],mu.inputs[0]);nt.links.new(mu.outputs[0],bs.inputs['Sheen Weight']);bs.inputs['Sheen Roughness'].default_value=.45;bs.inputs['Specular IOR Level'].default_value=.25
+rm=np.dstack([np.where(mat==1,70,np.where(mat==2,85,float(z['rough'])*255 if 'rough' in z else 225)),np.where(mat==1,255,0),np.where(mat==0,255,0)]);t2=nt.nodes.new('ShaderNodeTexImage');t2.image=img('r',rm,'Non-Color');sp=nt.nodes.new('ShaderNodeSeparateColor');nt.links.new(t2.outputs[0],sp.inputs[0])
+nt.links.new(sp.outputs[0],bs.inputs['Roughness']);nt.links.new(sp.outputs[1],bs.inputs['Metallic']);mu=nt.nodes.new('ShaderNodeMath');mu.operation='MULTIPLY';mu.inputs[1].default_value=float(z['sheen']) if 'sheen' in z else {'herring':.35,'grey':.22}.get(n,.14);nt.links.new(sp.outputs[2],mu.inputs[0]);nt.links.new(mu.outputs[0],bs.inputs['Sheen Weight']);bs.inputs['Sheen Roughness'].default_value=.45;bs.inputs['Specular IOR Level'].default_value=.25
 me.materials.append(m)
 from mathutils import Vector
 def area(p,t,sx,sy,e):

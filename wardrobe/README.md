@@ -33,3 +33,5 @@ Three more steps turn the flat drawing into a 3D piece lit like a product photo:
 6. `develop.py` sets exposure and colour back to the values in `press.py` and smooths the outline.
 
 Folds are invented, everything else comes from the measurements above. An item's `saved` field keeps the step 3 picture the owner asked to save.
+
+T-shirts use `tee.py` in place of steps 1 to 4, then steps 5 and 6.
