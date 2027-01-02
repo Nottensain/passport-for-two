@@ -84,7 +84,7 @@ Black cloth photographed by a window comes out navy. Do not add black tops to th
 
 ## Fine knitwear
 
-`python3 tools/knit.py <name>`, then `studio.py <name> 64 1.15` (about 100 s) and `develop.py`. It builds ribbed hem and cuffs, gathers above them, a stand collar and a half zip. The owner's sleeves are usually folded in the photo: measure their length along the arm and re-hang them at the sides with `outer` and `inner`.
+`python3 tools/knit.py <name>`, then `studio.py <name> 64 1.15` (about 100 s) and `develop.py`. It builds ribbed hem and cuffs and the gathers above them. `neckline` is `zip` (stand collar, half zip), `crew` or `roll` (collar shown folded down, as worn, even if the photo shows it pulled up). `plain=1` gives turned and stitched edges for jersey. `chunky` is the spacing in cm of a heavy rib: count ribs on a close-up, because an automatic measure tends to report half the real spacing. Chunky ribs follow the sleeve edge and curve around the collar, which is what makes such a knit recognisable. The owner's sleeves are usually folded in the photo: measure their length along the arm and re-hang them at the sides with `outer` and `inner`.
 
 Very dark colours need dither before they are stored as whole numbers, or they turn blotchy (already in `knit.py`). When the owner names a colour the photo hides, such as a brown that looks black, sample the close-up taken in the best light and trust their word.
 
