@@ -16,6 +16,10 @@ Never commit wardrobe photos here; they live only in the artifact.
 
 ## Shop-style pictures
 
-The pictures must stay the real garment. `tools/straighten.py <name>` brings the legs of a flat-laid pair together, keeping its own widths and lengths; `tools/relight.py <name> [0-1]` then evens the light and turns the creases down (lower = smoother). Outline, corner and seam points are marked per photo by hand. They read `store/<name>-up.png`, the upright photo, which is never committed. An item's `img` is the finished picture, `cut` the earlier cut-out, `orig` the photo.
+Trousers are shown as recreations that must match the real pair. Three steps, each `python3 tools/<step>.py <name>`:
 
-`tools/press.py` redraws trousers from scratch. It was tried and rejected: the result did not look like the real pair.
+1. `straighten.py` brings the legs of a flat-laid photo together and saves the pair's measured widths (`store/<name>-w.npz`).
+2. `relight.py` evens the light and turns creases down. This is the real-photo version, kept as the item's `real` picture and used to check step 3.
+3. `press.py` draws the pressed pair from those widths, with cloth from a close-up (`re/<name>-label.png`), colour read against the white label, and pocket, tab, button, pleat and loop positions measured in cm.
+
+Compare 2 and 3 side by side before using a picture. Photos are never committed. On an item, `img` is the picture shown, `real` step 2, `cut` the first cut-out, `orig` the photo.
