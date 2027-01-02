@@ -23,3 +23,13 @@ Trousers are shown as recreations that must match the real pair. Three steps, ea
 3. `press.py` draws the pressed pair from those widths, with cloth from a close-up (`re/<name>-label.png`), colour read against the white label, and pocket, tab, button, pleat and loop positions measured in cm.
 
 Compare 2 and 3 side by side before using a picture. Photos are never committed. On an item, `img` is the picture shown, `real` step 2, `cut` the first cut-out, `orig` the photo.
+
+### Studio version (the one shown)
+
+Three more steps turn the flat drawing into a 3D piece lit like a product photo:
+
+4. `height.py` builds the pair as a surface in cm: folds, pleats, stitching, loops, buckles, button, weave.
+5. `studio.py <name> 72 1.15` photographs it in Blender (`pip install bpy`, Python 3.13), about 70 s a pair.
+6. `develop.py` sets exposure and colour back to the values in `press.py` and smooths the outline.
+
+Folds are invented, everything else comes from the measurements above. An item's `saved` field keeps the step 3 picture the owner asked to save.
