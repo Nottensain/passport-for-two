@@ -1,0 +1,66 @@
+# Creased garment to studio picture
+
+Six steps, tools in `wardrobe/tools/` (or `assets/site/tools/`). Trousers only for now.
+
+## What was tried, so you can skip it
+
+1. **Generic pressed drawing.** Clean, rejected: not their trousers.
+2. **The real photo, straightened and relit.** True, but creases survive any amount of smoothing and heavy smoothing looks plastic. Still needed as the reference.
+3. **Flat drawing from measurements.** Accepted as "great".
+4. **The same measurements as a 3D surface, lit in Blender.** Far more real, and what is shown now.
+
+Also abandoned: mirroring the smoother leg (looks artificial), relighting with visible seams (glare), following quilted creases (looks padded).
+
+## Setup
+
+Work outside the repository, since photos must not be committed:
+
+```bash
+mkdir -p work/store work/re && cd work && ln -s /abs/wardrobe/tools tools
+uv venv --python 3.13 v && uv pip install --python v/bin/python bpy==5.3.1 numpy scipy opencv-python-headless pillow   # 430 MB
+```
+
+Every tool runs from `work/` with the pair's short name. Inputs: `store/<name>-up.png` (the photo turned so the waistband is at the top) and `re/<name>-label.png` (the fabric close-up).
+
+## Steps
+
+| | Command | Does | Output |
+| --- | --- | --- | --- |
+| 1 | `python3 tools/straighten.py <name>` | Brings the legs together along the traced outline, measures width at every height | `-w.npz` |
+| 2 | `python3 tools/relight.py <name>` | Evens light, turns creases down | `-real.png`, the reference |
+| 3 | `python3 tools/press.py <name>` | Draws the pressed pair from the measurements | `-v2.png` |
+| 4 | `python3 tools/height.py <name>` | Builds the surface in cm: folds, pleats, stitching, loops, buckles, button, weave | `-h.npz` |
+| 5 | `v/bin/python tools/studio.py <name> 72 1.15` | Photographs it in Blender | `-3d.png` |
+| 6 | `python3 tools/develop.py <name>` | Returns colour and exposure to the measured values, smooths the edge, trims | `-v3.png` |
+
+Steps 1 to 4 and 6 can run for all pairs at once. Step 5 uses every core for about 70 s a pair, so run pairs one after another in the background. For drafts use `12 .6` (about 10 s): judge folds and proportion there, but not weave, which looks wormy until full quality.
+
+## Adding a pair
+
+1. `straighten.py`: trace the outline clockwise into `P` (photo scaled to 2000 px), and mark the eight corners in `K`: waist left, waist right, waist centre, crotch, then hem left outer, left inner, right inner, right outer.
+2. `relight.py`: waistband line and seam lines in `D_`, in the straightened picture's pixels.
+3. `press.py`, table `C`, in cm from the centre front, with length set to 104 cm:
+   - `rgb`: cloth colour, read in the close-up and corrected so the white label is neutral white
+   - `cr` rise, `fly` fly length, `crease` 0 to 1, `pleat`/`ptop`/`pend` for pleats
+   - `tab` (`round`, `rsoft`, `point`, `soft`) and `end`, where the waistband tab stops
+   - `btn` position and colour, or `None`; `loops`; `adj` for side adjusters
+   - `pocket` (top offset, end height); `inset` for near-vertical pockets
+   - `lin` lining colour; `weave` (`her`, `tick`) or `mac`/`pxcm` to copy texture from the close-up
+4. `height.py`: a random seed and fold strength per name. `develop.py`: exposure per name, lower for cloth that comes out too light.
+
+Left and right are the viewer's. Men's trousers fasten left over right as worn, so the tab points to the viewer's left.
+
+## Check before showing
+
+Put `-real.png` and `-v3.png` side by side, then view the top third at full size:
+- width at hip, knee and hem; the amount of taper
+- tab shape, button, loop count, pocket angle, pleats, adjusters
+- colour: different photos disagree, so trust the label-corrected one and say so
+- folds differ from pair to pair; identical folds give the trick away
+- no bulge at the knee, no notch at the hip, no stripes or blotches in the cloth
+
+Tell the owner that folds are invented and lengths are nominal, and ask which piece looks least like the real one.
+
+## For other garments
+
+Keep the order: measure from their photo, take cloth from a close-up, place details in cm, build a surface, light it the same way, then return to the measured colour. `studio.py` and the colour part of `develop.py` are not trouser-specific. Use the same lighting for every garment, because consistent light is what makes the page look like one shop.
