@@ -43,3 +43,5 @@ Writes go through `save()` in `app.js`, one at a time per document. It replaces 
 - Don't redraw while someone is typing; `soft()` waits for blur.
 - Storage rules refuse silently for viewers; `explain()` gives the message.
 - New capability or connector names must be in the declaration, or calls fail with `not_in_manifest`.
+
+Safari on iPhone ignores `height:100%` on an image inside a box sized by `aspect-ratio`, so tall garments spill over their names. Chrome hides this. Pin such images with `position:absolute;inset:0;padding:inherit`.
