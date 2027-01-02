@@ -16,4 +16,6 @@ Never commit wardrobe photos here; they live only in the artifact.
 
 ## Shop-style pictures
 
-`tools/press.py <name>` redraws a pair of trousers as pressed and front-on. Its settings per pair (colour, weave, width, pocket, tab, button, pleats) are read off the real photo by eye; plain cloth takes its weave from `store/<name>-up.png`, the upright photo, which is never committed. The item's `img` then points at the new picture, `cut` keeps the earlier cut-out and `orig` the photo.
+The pictures must stay the real garment. `tools/straighten.py <name>` brings the legs of a flat-laid pair together, keeping its own widths and lengths; `tools/relight.py <name> [0-1]` then evens the light and turns the creases down (lower = smoother). Outline, corner and seam points are marked per photo by hand. They read `store/<name>-up.png`, the upright photo, which is never committed. An item's `img` is the finished picture, `cut` the earlier cut-out, `orig` the photo.
+
+`tools/press.py` redraws trousers from scratch. It was tried and rejected: the result did not look like the real pair.
