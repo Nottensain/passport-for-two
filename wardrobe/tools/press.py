@@ -8,11 +8,14 @@ C=dict( # measured in cm from each pair's own photos; colours read against the w
  grey=dict(rgb=(118,117,112),weave='tick',cr=34.4,crease=.25,fly=21.3,tab='rsoft',end=-4.9,btn=(-3.6,(74,66,60)),pocket=(19.2,16),loops=(8.4,19.6),lin=(236,234,228),stripe=1),
  navy=dict(rgb=(63,69,92),mac=(.42,.06),pxcm=115,cr=30.8,crease=.6,fly=20,tab='point',end=-4.9,btn=(-3.3,(58,40,30)),pocket=(18.4,20.5),inset=.75,loops=(8.8,),lin=(232,225,208),stripe=1),
  olive=dict(rgb=(98,91,72),mac=(.55,.62),pxcm=100,cr=34.6,crease=.75,fly=18.6,tab='soft',end=-.8,btn=(.9,(36,34,31)),pocket=(17.7,17.2),loops=(8.9,),lin=(38,38,40),stripe=0),
+ milano=dict(rgb=(35,36,44),sc=(21,26.5),weave='twill',cr=28.6,crease=.7,sheen=.28,rough=.62,fly=17.5,tab='soft',end=-6.2,btn=None,hook=1,adj=1,metal=(165,160,155),pocket=(15.4,17.2),inset=.5,loops=(),lin=(30,30,35),stripe=0),
+ laurier=dict(rgb=(52,54,66),sc=(22,25.5),mac=(.06,.42),pxcm=178,grain=.16,fleck=.5,sheen=.24,rough=.66,cr=30,crease=.08,fly=17.5,tab='soft',end=-.9,btn=(.5,(33,34,38)),pocket=(16.1,17.4),loops=(7.9,),lin=(46,45,48),stripe=0,label=(9.4,14.6,('FRANK & OAK','RUE ST-VIATEUR'))),
  herring=dict(rgb=(62,62,62),weave='her',cr=35.3,crease=.35,fly=19.4,tab='soft',end=-.8,btn=(.6,(34,33,33)),pocket=(18.4,17.4),loops=(8.2,),lin=(44,40,41),stripe=0))
 n=sys.argv[1];c=C[n];rng=np.random.default_rng(7)
-S=22;L=104;W,H=60,111;X0,Y0=30,3.2;w,h=W*S,H*S
+S=22;L=104; # sc: photo pixels per cm at waist and at hem, for a photo taken from the foot end, where hems look too wide
+W,H=60,111;X0,Y0=30,3.2;w,h=W*S,H*S
 yy,xx=np.mgrid[0:h,0:w].astype(np.float32);x=xx/S-X0;y=yy/S-Y0;ax=np.abs(x);sd=np.sign(x)+(x==0)
-CR=c['cr'];Z=np.load(f'store/{n}-w.npz');Wq=Z['W']/(Z['mask'].shape[0]/107.);hw=float(Wq[0])
+CR=c['cr'];Z=np.load(f'store/{n}-w.npz');Wq=Z['W']/(np.linspace(*c['sc'],len(Z['W'])) if c.get('sc') else Z['mask'].shape[0]/107.);hw=float(Wq[0])
 ss=lambda a,b,v:(lambda t:t*t*(3-2*t))(np.clip((v-a)/(b-a),0,1))
 xi_=P([-5,CR,CR+1.5,CR+5,62,L+5],[0,0,.22,.55,1.4,2.4])
 from scipy.ndimage import gaussian_filter1d as g1
@@ -37,11 +40,14 @@ def tex():
   if c.get('weave')=='tick': # light yarn floats on a dark ground, every other row offset
     P_=.19;R_=np.floor(v/(P_*.8));f=(u/P_+.5*(R_%2))%1-.5;e=(v/(P_*.8))%1-.5;t=np.exp(-(f/.24)**2-(e/.34)**2);t=t-t.mean();amp=1+.35*G(rng.standard_normal((h,w)),3)*8
     return t*1.5*amp+G(rng.standard_normal((h,w)),.8)*.30+G(rng.standard_normal((h,w)),(.8,6))*.22+G(rng.standard_normal((h,w)),(6,.8))*.2
+  if c.get('weave')=='twill': # fine brushed cotton: hardly any weave, a faint diagonal
+    return .10*np.sin(2*np.pi*(u/.17+v/.14))+G(rng.standard_normal((h,w)),.8)*.16+G(rng.standard_normal((h,w)),(5,.8))*.12+G(rng.standard_normal((h,w)),(.8,4))*.10
   im=Image.open(f're/{n}-label.png').convert('L');a,b=c['mac'];q=S/c['pxcm'];a=int(a*im.width);b=int(b*im.height)
   p=im.crop((a,b,a+430,b+430));p=np.array(p.resize((int(430*q),int(430*q)),Image.LANCZOS)).astype(float);p=p/G(p,1.6)-1;m=p.shape[0];z=np.zeros((h,w));z[:m,:m]=(p-p.mean())*np.outer(np.hanning(m),np.hanning(m))
-  r=np.fft.irfft2(np.fft.rfft2(z)*np.fft.rfft2(rng.standard_normal((h,w))),(h,w));r-=G(r,3);r*=(.022 if n=='navy' else .065)/r.std()
+  r=np.fft.irfft2(np.fft.rfft2(z)*np.fft.rfft2(rng.standard_normal((h,w))),(h,w));r-=G(r,3);r*=(.022 if n=='navy' else c.get('grain',.065))/r.std()
   return r+G(rng.standard_normal((h,w)),(.7,6))*.12+G(rng.standard_normal((h,w)),(6,.7))*.10+G(rng.standard_normal((h,w)),1.3)*.10
 T=tex()
+if c.get('fleck'):q_=G(np.maximum(rng.standard_normal((h,w))-1.1,0),(.55,.8));T=T+c['fleck']*(q_-q_.mean())/q_.std()*.35 # light fibres in a melange cloth
 # ---- light: from upper left, flat pressed panels either side of the crease
 def soft(sy,sx,amp):
   z=G(rng.standard_normal((h//8,w//8)),(sy*S/8,sx*S/8));z=cv2.resize((z/z.std()).astype(np.float32),(w,h),interpolation=cv2.INTER_CUBIC);return z*amp
@@ -127,7 +133,7 @@ else:
 by=lambda u:1.5*(1-(u/hw)**2)+2.0
 if c.get('btn'):
   bx,bc=c['btn'];hole=line([(bx,by(bx)),(bx+1.25,by(bx)+.02)],4);lt-=.30*G(hole,1.2)*1.3
-else: lt-=.22*G(line([(-4.3,3.4),(-2.7,3.43)],5),1.1)*1.2;lt-=.25*G(line([(-4.2,3.41),(-2.8,3.43)],1),.6)*1.5
+elif not c.get('hook'): lt-=.22*G(line([(-4.3,3.4),(-2.7,3.43)],5),1.1)*1.2;lt-=.25*G(line([(-4.2,3.41),(-2.8,3.43)],1),.6)*1.5
 lt=np.clip(lt,.08,1.35)
 img=col[None,None]*(lt[...,None]**1.12)*np.exp(T*(.62 if c.get('weave') else .8))[...,None]
 # lining behind
@@ -137,7 +143,7 @@ if 1:
   rim=px(.38-e);ln=ln*(1-rim[...,None])+(col*(.66-.2*(ax/hw)[...,None]**4))*rim[...,None]*np.exp(T*.6)[...,None];ln*=(1-.25*np.exp(-((e-.42)/.07)**2)-.35*np.exp(-(x/.07)**2)*(e>.3))[...,None]
   b_=b_[...,None]*(1-sum([box(q*e-.5,q*e+.5,-.15,4.35) for q in c['loops'] for e in(-1,1)],np.zeros((h,w))))[...,None]
   img=img*(1-b_)+ln*b_
-img=img*(1-metal[...,None])+np.array([205,203,198])*mlt[...,None]*metal[...,None]
+img=img*(1-metal[...,None])+np.array(c.get('metal',(205,203,198)))*mlt[...,None]*metal[...,None]
 if c.get('btn'):
   r=np.hypot(x-bx,y-by(bx));R=.78;m=px(R-r);sh=G(np.roll(m,(6,4),(0,1)),4)*(1-m);img*=(1-.5*sh*mask)[...,None]
   nx,ny=(x-bx)/R,(y-by(bx))/R;l_=1.05-.35*(nx+ny)*.7*np.where(r>.58,1,-.5)-.35*np.exp(-((r-.56)/.05)**2)+1.1*np.exp(-((nx+.55)**2+(ny+.55)**2)/.02)
