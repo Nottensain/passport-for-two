@@ -9,7 +9,10 @@ C=dict( # measured in cm from each pair's own photos; colours read against the w
  navy=dict(rgb=(63,69,92),mac=(.42,.06),pxcm=115,cr=30.8,crease=.6,fly=20,tab='point',end=-4.9,btn=(-3.3,(58,40,30)),pocket=(18.4,20.5),inset=.75,loops=(8.8,),lin=(232,225,208),stripe=1),
  olive=dict(rgb=(98,91,72),mac=(.55,.62),pxcm=100,cr=34.6,crease=.75,fly=18.6,tab='soft',end=-.8,btn=(.9,(36,34,31)),pocket=(17.7,17.2),loops=(8.9,),lin=(38,38,40),stripe=0),
  milano=dict(rgb=(35,36,44),sc=(21,26.5),weave='twill',cr=28.6,crease=.7,sheen=.28,rough=.62,fly=17.5,tab='soft',end=-6.2,btn=None,hook=1,adj=1,metal=(165,160,155),pocket=(15.4,17.2),inset=.5,loops=(),lin=(30,30,35),stripe=0),
- laurier=dict(rgb=(52,54,66),sc=(22,25.5),mac=(.06,.42),pxcm=178,grain=.16,fleck=.5,sheen=.24,rough=.66,cr=30,crease=.08,fly=17.5,tab='soft',end=-.9,btn=(.5,(33,34,38)),pocket=(16.1,17.4),loops=(7.9,),lin=(46,45,48),stripe=0,label=(9.4,14.6,('FRANK & OAK','RUE ST-VIATEUR'))),
+ chino=dict(rgb=(41,41,46),sc=(20,25.5),weave='twill',tw=.3,sheen=.22,rough=.68,drape=1.6,cr=29,crease=.35,fly=19.5,tab='rsoft',end=-5.1,btn=(-3.7,(36,37,42)),pocket=(17,17),loops=(7.2,),lin=(28,29,33),stripe=0),
+ arket=dict(rgb=(45,46,64),sc=(20.5,23.5),weave='twill',tw=.10,sheen=.2,rough=.7,drape=1.35,cr=30.5,crease=.05,fly=20,tab='soft',end=-.7,btn=(.6,(34,35,44)),pocket=(17.9,18),loops=(6.8,19),lin=(232,230,224),stripe=0),
+ uniqlo=dict(nap=.5,rgb=(153,143,128),sc=(22.8,23.5),weave='twill',tw=.08,drape=1.05,cr=29.5,crease=.05,fly=19.5,tab='soft',end=-.7,btn=(.6,(62,44,34)),pocket=(18.3,18),loops=(9.3,19.2),lin=(158,146,126),stripe=0),
+ laurier=dict(rgb=(52,54,66),sc=(22,25.5),mac=(.06,.42),pxcm=178,grain=.16,fleck=.17,sheen=.24,rough=.66,cr=30,crease=.08,fly=17.5,tab='soft',end=-.9,btn=(.5,(33,34,38)),pocket=(16.1,17.4),loops=(7.9,),lin=(46,45,48),stripe=0,label=(9.4,14.6,('FRANK & OAK','RUE ST-VIATEUR'))),
  herring=dict(rgb=(62,62,62),weave='her',cr=35.3,crease=.35,fly=19.4,tab='soft',end=-.8,btn=(.6,(34,33,33)),pocket=(18.4,17.4),loops=(8.2,),lin=(44,40,41),stripe=0))
 n=sys.argv[1];c=C[n];rng=np.random.default_rng(7)
 S=22;L=104; # sc: photo pixels per cm at waist and at hem, for a photo taken from the foot end, where hems look too wide
@@ -41,7 +44,7 @@ def tex():
     P_=.19;R_=np.floor(v/(P_*.8));f=(u/P_+.5*(R_%2))%1-.5;e=(v/(P_*.8))%1-.5;t=np.exp(-(f/.24)**2-(e/.34)**2);t=t-t.mean();amp=1+.35*G(rng.standard_normal((h,w)),3)*8
     return t*1.5*amp+G(rng.standard_normal((h,w)),.8)*.30+G(rng.standard_normal((h,w)),(.8,6))*.22+G(rng.standard_normal((h,w)),(6,.8))*.2
   if c.get('weave')=='twill': # fine brushed cotton: hardly any weave, a faint diagonal
-    return .10*np.sin(2*np.pi*(u/.17+v/.14))+G(rng.standard_normal((h,w)),.8)*.16+G(rng.standard_normal((h,w)),(5,.8))*.12+G(rng.standard_normal((h,w)),(.8,4))*.10
+    return c.get('tw',.03)*np.sin(2*np.pi*(u/.30+v/.25))+c.get('nap',1)*(G(rng.standard_normal((h,w)),.8)*.16+G(rng.standard_normal((h,w)),(5,.8))*.12+G(rng.standard_normal((h,w)),(.8,4))*.10)
   im=Image.open(f're/{n}-label.png').convert('L');a,b=c['mac'];q=S/c['pxcm'];a=int(a*im.width);b=int(b*im.height)
   p=im.crop((a,b,a+430,b+430));p=np.array(p.resize((int(430*q),int(430*q)),Image.LANCZOS)).astype(float);p=p/G(p,1.6)-1;m=p.shape[0];z=np.zeros((h,w));z[:m,:m]=(p-p.mean())*np.outer(np.hanning(m),np.hanning(m))
   r=np.fft.irfft2(np.fft.rfft2(z)*np.fft.rfft2(rng.standard_normal((h,w))),(h,w));r-=G(r,3);r*=(.022 if n=='navy' else c.get('grain',.065))/r.std()

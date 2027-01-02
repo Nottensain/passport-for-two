@@ -1,6 +1,6 @@
 # builds the pressed pair as a surface: height in cm seen from the front, plus its colour. usage: height.py name
 import sys;s=open('tools/press.py').read();s=s[:s.index('# ---- light')].replace("S=22;","S=16;").replace("xo_=P([-5,0,4]+kn","f_=lambda v:xw[3]+(xw[6]-xw[3])*(v-kn[3])/(kn[6]-kn[3]);xw[4]=.35*xw[4]+.65*(f_(kn[4])+.15);xw[5]=.35*xw[5]+.65*(f_(kn[5])+.05);xo_=P([-5,0,4]+kn");exec(s)
-rng=np.random.default_rng({'taupe':5,'grey':21,'navy':8,'olive':14,'herring':33,'milano':47,'laurier':61}[n]);B=G
+rng=np.random.default_rng({'taupe':5,'grey':21,'navy':8,'olive':14,'herring':33,'milano':47,'laurier':61,'chino':72,'arket':83,'uniqlo':97}[n]);B=G
 def nz(sy,sx,a):
   f=6;z=G(rng.standard_normal((h//f+1,w//f+1)),(sy*S/f,sx*S/f));return cv2.resize((z/z.std()).astype(np.float32),(w,h),interpolation=cv2.INTER_CUBIC)*a
 legk=ss(CR-15,CR+5,y);t=np.clip((ax-xi)/(xo-xi),0,1);u=2*t-1;cs=c['crease']
@@ -9,7 +9,7 @@ tb=np.interp(Y,[0,CR,62,L],[5.5,5.6,4.3,3.9])[:,None];zl=tb*np.clip(1-np.abs(u)*
 d=(ax-xc)*sd;ck=ss(6 if c.get('pleat') else 15,c.get('pend',26)+3,y)*cs
 Hh=zh*(1-legk)+zl*legk+ck*(.42*np.maximum(1-np.abs(d)/2.6,0)**1.7)
 # drape: long soft folds falling from the hips, a few diagonal pulls at crotch and knee, a slight break at the hem
-fold=(nz(14,1.4,1)*.20+nz(24,2.7,1)*.46+nz(6,3.2,1)*.19)*{'taupe':1,'grey':1.1,'navy':1,'olive':.95,'herring':1.15}.get(n,1.7 if c.get('sheen') else 1.05)
+fold=(nz(14,1.4,1)*.20+nz(24,2.7,1)*.46+nz(6,3.2,1)*.19)*{'taupe':1,'grey':1.1,'navy':1,'olive':.95,'herring':1.15}.get(n,c.get('drape',1.7))
 k_=Z['mask'].shape[0]/107.
 Hh+=fold*ss(7,24,y)*(1-.5*np.exp(-(d/1.0)**2)*cs)
 for s_ in(-1,1):
@@ -78,7 +78,7 @@ if c.get('label'): # the brand tab inside the back
   for q,(s_,z_) in enumerate(zip(tx,(52,30))):dr.text((im.width*.4,60+q*48),s_,fill=(40,42,55),anchor='mm',font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf',z_))
   im=np.array(im.resize((im.width//zs,im.height//zs),Image.LANCZOS),np.float32);cx_=(a_+b2)/2;ty=btop[0,int((cx_+X0)*S)]+.42;u_=(x-a_)*S;v_=(y-ty-(x-cx_)*.06)*S
   lb_=cv2.remap(im,u_.astype(np.float32),v_.astype(np.float32),cv2.INTER_LINEAR);m=b_&(u_>=0)&(u_<im.shape[1]-1)&(v_>=0)&(v_<im.shape[0]-1);alb=np.where(m[...,None],lb_*(1-.45*np.exp(-np.maximum(ftop-y,0)/.35))[...,None],alb);mat=np.where(m,3,mat);Hh=np.where(m,Hh+.05,Hh)
-stitch([(-hw,L-4)]+[(q,L-4) for q in np.linspace(-hw,hw,5)]+[(hw+6,L-4)],.018) if n in('taupe','grey','olive','laurier') else 0
+stitch([(-hw,L-4)]+[(q,L-4) for q in np.linspace(-hw,hw,5)]+[(hw+6,L-4)],.018) if n in('taupe','grey','olive','laurier','chino','arket','uniqlo') else 0
 alb=np.where((mat==1)[...,None],np.float32(c.get('metal',(200,198,192))),alb)
 ins=np.minimum(hemy-y,9);Hh-=.10*np.exp(-np.maximum(ins,0)/.10)
 ao=np.clip(G(np.where(mask>.5,Hh,Hh),.13*S)-Hh,0,.25)*(mask>.5)*(np.minimum(xo-ax,np.where(y>CR,ax-xi,9))>.35)*~b_*(yb>.15);alb*=(1-np.clip(ao*4.2,0,.6))[...,None]

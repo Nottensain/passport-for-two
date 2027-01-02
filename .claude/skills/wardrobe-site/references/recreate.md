@@ -37,7 +37,7 @@ Steps 1 to 4 and 6 can run for all pairs at once. Step 5 uses every core for abo
 
 ## Adding a pair
 
-1. `straighten.py`: trace the outline clockwise into `P` (photo scaled to 2000 px), and mark the eight corners in `K`: waist left, waist right, waist centre, crotch, then hem left outer, left inner, right inner, right outer.
+1. `straighten.py`: turn the photo waist up (`store/<name>-up.png`), then trace the outline clockwise into `UP`, in that photo's own pixels (the first five pairs use the older `P` and `K`). If the photo cuts off one hem, add the name to `LEFT` so widths come from the whole leg. After the outline, in the same entry, list the eight corners: waist left, waist right, waist centre, crotch, then hem left outer, left inner, right inner, right outer.
 2. `relight.py`: waistband line and seam lines in `D_`, in the straightened picture's pixels.
 3. `press.py`, table `C`, in cm from the centre front, with length set to 104 cm:
    - `rgb`: cloth colour, read in the close-up and corrected so the white label is neutral white
@@ -45,8 +45,13 @@ Steps 1 to 4 and 6 can run for all pairs at once. Step 5 uses every core for abo
    - `tab` (`round`, `rsoft`, `point`, `soft`) and `end`, where the waistband tab stops
    - `btn` position and colour, or `None`; `loops`; `adj` for side adjusters
    - `pocket` (top offset, end height); `inset` for near-vertical pockets
-   - `lin` lining colour; `weave` (`her`, `tick`) or `mac`/`pxcm` to copy texture from the close-up
+   - `sc` photo pixels per cm at waist and hem. Photos taken standing at the foot end make hems look too wide, so check that the waist comes out near half the label size and a hem near 17 to 20 cm
+   - `hook` for a hidden fastening, `metal` buckle colour, `label` for a brand tab inside the back
+   - `sheen`, `rough` and `drape` for dark cloth, which otherwise goes flat; `fleck` for melange (keep it under .2 or it looks like snow); `nap` under 1 for smooth cotton
+   - `lin` lining colour; `weave` (`her`, `tick`, `twill` with strength `tw`) or `mac`/`pxcm` to copy texture from the close-up
 4. `height.py`: a random seed and fold strength per name. `develop.py`: exposure per name, lower for cloth that comes out too light.
+
+Weave lines closer than about 3 pixels at 16 px per cm turn into a false grid, so keep the repeat at .19 cm or more.
 
 Left and right are the viewer's. Men's trousers fasten left over right as worn, so the tab points to the viewer's left.
 
