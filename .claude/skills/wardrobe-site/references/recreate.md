@@ -51,6 +51,8 @@ Steps 1 to 4 and 6 can run for all pairs at once. Step 5 uses every core for abo
    - `lin` lining colour; `weave` (`her`, `tick`, `twill` with strength `tw`) or `mac`/`pxcm` to copy texture from the close-up
 4. `height.py`: a random seed and fold strength per name. `develop.py`: exposure per name, lower for cloth that comes out too light.
 
+White clothes on a white sheet: colour cannot separate them, so trace the outline closely and add the name to `TRACED`. Use `RIGHT` when the left hem is the one cut off. Keep white at about `rgb` 222 with lower exposure or the lit side burns out, use `weave='linen'` for linen, and set `pdark` near .12 so pleats do not look like slits. Ask for a darker sheet next time.
+
 Weave lines closer than about 3 pixels at 16 px per cm turn into a false grid, so keep the repeat at .19 cm or more.
 
 Left and right are the viewer's. Men's trousers fasten left over right as worn, so the tab points to the viewer's left.

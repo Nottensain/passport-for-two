@@ -17,6 +17,12 @@ UP['arket']=([(620,212),(660,215),(720,280),(850,330),(1000,345),(1040,340),(118
  [(620,212),(1463,235),(1035,345),(1080,1060),(40,2378),(440,2480),(1605,2415),(1931,2310)])
 UP['uniqlo']=([(425,85),(500,110),(640,170),(900,165),(1100,160),(1300,110),(1355,85),(1365,170),(1420,290),(1490,500),(1560,820),(1610,1170),(1660,1480),(1740,1800),(1810,2040),(1860,2240),(1875,2390),(1700,2400),(1600,2430),(1510,2462),(1480,2440),(1440,2290),(1370,2060),(1290,1760),(1200,1440),(1110,1170),(1040,1000),(970,870),(945,865),(900,910),(860,1000),(810,1200),(740,1410),(690,1650),(660,1900),(630,2160),(610,2380),(603,2533),(500,2528),(300,2525),(150,2520),(155,2350),(170,2100),(205,1900),(230,1650),(270,1400),(290,1080),(300,780),(330,480),(370,300),(400,180)],
  [(425,85),(1355,85),(905,168),(945,862),(150,2520),(603,2533),(1500,2460),(1875,2390)])
+UP['mango']=([(520,212),(560,245),(640,272),(800,288),(1000,292),(1080,282),(1250,215),(1355,153),(1365,155),(1395,230),(1450,330),(1500,520),(1540,680),(1590,930),(1620,1150),(1680,1440),(1740,1680),(1800,1920),(1850,2100),(1890,2230),(1900,2375),(1830,2385),(1700,2420),(1600,2460),(1495,2505),(1470,2440),(1400,2240),(1300,1950),(1210,1700),(1110,1430),(1040,1230),(985,1125),(970,1150),(900,1300),(830,1470),(770,1610),(700,1850),(630,2140),(570,2400),(520,2570),(480,2560),(420,2520),(330,2490),(230,2482),(110,2475),(130,2300),(190,2020),(250,1700),(290,1400),(310,1150),(330,900),(360,750),(375,580),(410,440),(470,300)],
+ [(520,212),(1360,153),(905,345),(985,1125),(110,2475),(520,2570),(1495,2505),(1900,2378)])
+UP['linen']=([(525,235),(580,240),(700,250),(900,265),(1000,262),(1150,225),(1230,205),(1310,165),(1345,230),(1400,350),(1460,450),(1500,600),(1540,850),(1580,1000),(1620,1200),(1670,1370),(1740,1630),(1790,1800),(1830,1980),(1880,2150),(1910,2255),(1850,2290),(1700,2350),(1600,2390),(1445,2458),(1400,2380),(1340,2200),(1280,2030),(1230,1870),(1180,1700),(1100,1480),(1050,1320),(1000,1230),(970,1130),(955,1050),(935,1060),(900,1200),(830,1320),(750,1490),(680,1700),(620,1900),(560,2130),(500,2350),(465,2500),(390,2495),(250,2430),(100,2400),(0,2365),(0,2170),(90,1950),(160,1720),(210,1480),(260,1250),(290,1080),(340,880),(370,700),(410,520),(470,380),(510,300)],
+ [(525,235),(1310,165),(935,310),(955,1045),(0,2365),(465,2500),(1445,2458),(1910,2255)])
+RIGHT=('linen',) # the left hem is the one cut off
+TRACED=('linen',) # white on a white sheet: trust the traced outline, colour cannot separate them
 LEFT=('milano','laurier','chino','arket') # the photo cuts off the right hem: take widths from the left leg alone
 n=sys.argv[1];a=cv2.imread(f'store/{n}-up.png');h,w=a.shape[:2];k=2576/2000
 p=np.array(UP[n][0] if n in UP else P[n][1],float)
@@ -33,7 +39,7 @@ WL,WR,WC,CR,HLo,HLi,HRi,HRo=[np.array(q,float)*k for q in K]
 m=np.zeros((h,w),np.uint8);cv2.fillPoly(m,[p.astype(np.int32)],255);r=9;E=cv2.getStructuringElement(2,(2*r+1,)*2)
 g=np.full((h,w),cv2.GC_BGD,np.uint8);g[cv2.dilate(m,E)>0]=2;g[m>0]=3;g[cv2.erode(m,E,borderValue=255)>0]=1
 cv2.grabCut(a,g,None,np.zeros((1,65)),np.zeros((1,65)),3,cv2.GC_INIT_WITH_MASK)
-q=np.where((g==1)|(g==3),255,0).astype(np.uint8);D=cv2.getStructuringElement(2,(17,17));q=cv2.morphologyEx(cv2.morphologyEx(q,3,D),2,D)
+q=np.where(m>0 if n in TRACED else (g==1)|(g==3),255,0).astype(np.uint8);D=cv2.getStructuringElement(2,(17,17));q=cv2.morphologyEx(cv2.morphologyEx(q,3,D),2,D)
 def side(A,B,out,inset=11): # cloth edge between two corners, evenly spaced; out = +1 if cloth is to the left of it
   ys=np.linspace(A[1],B[1],400);xs=A[0]+(B[0]-A[0])*np.linspace(0,1,400);e=[]
   poly=p;rows=[]
@@ -56,7 +62,7 @@ for s_,o,inn in((-1,oL,iL),(1,oR,iR)):
   oc=lo-li;so=np.where(up,rows/ris*oc,oc+v*li);O=at(o,so)
   maps[s_]=(I,O)
 wd={s_:np.hypot(*(O-I).T) for s_,(I,O) in maps.items()}
-W=wd[-1].copy() if n in LEFT else (wd[-1]+wd[1])/2;W0=W.copy();i=int(ris);b=int(ris*.55);e=int(ris+ins*.38);pv=rows.astype(float);from_=np.r_[np.arange(0,b),np.arange(e,len(W))];from scipy.interpolate import PchipInterpolator as PI;ks=np.r_[np.arange(0,b,60),np.arange(e,len(W),60)];W=PI(ks,g1(W0,15,mode='nearest')[ks])(np.minimum(rows,ks[-1]));W=g1(W,40,mode='nearest')   # the pair's real width, both legs averaged
+W=wd[-1].copy() if n in LEFT else wd[1].copy() if n in RIGHT else (wd[-1]+wd[1])/2;W0=W.copy();i=int(ris);b=int(ris*.55);e=int(ris+ins*.38);pv=rows.astype(float);from_=np.r_[np.arange(0,b),np.arange(e,len(W))];from scipy.interpolate import PchipInterpolator as PI;ks=np.r_[np.arange(0,b,60),np.arange(e,len(W),60)];W=PI(ks,g1(W0,15,mode='nearest')[ks])(np.minimum(rows,ks[-1]));W=g1(W,40,mode='nearest')   # the pair's real width, both legs averaged
 gap=np.where(rows<ris,0,np.clip(rows-ris,0,None)/ins)**.8*.5*.16*W[-1]*1.1
 xo=gap+W;hw=int(xo.max()+30);H=tot+1
 mx=np.zeros((H,2*hw),np.float32);my=mx.copy();M=np.zeros((H,2*hw),np.uint8);TT=np.zeros((H,2*hw),np.float32)

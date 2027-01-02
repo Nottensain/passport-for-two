@@ -1,6 +1,6 @@
 # builds the pressed pair as a surface: height in cm seen from the front, plus its colour. usage: height.py name
 import sys;s=open('tools/press.py').read();s=s[:s.index('# ---- light')].replace("S=22;","S=16;").replace("xo_=P([-5,0,4]+kn","f_=lambda v:xw[3]+(xw[6]-xw[3])*(v-kn[3])/(kn[6]-kn[3]);xw[4]=.35*xw[4]+.65*(f_(kn[4])+.15);xw[5]=.35*xw[5]+.65*(f_(kn[5])+.05);xo_=P([-5,0,4]+kn");exec(s)
-rng=np.random.default_rng({'taupe':5,'grey':21,'navy':8,'olive':14,'herring':33,'milano':47,'laurier':61,'chino':72,'arket':83,'uniqlo':97}[n]);B=G
+rng=np.random.default_rng({'taupe':5,'grey':21,'navy':8,'olive':14,'herring':33,'milano':47,'laurier':61,'chino':72,'arket':83,'uniqlo':97,'mango':108,'linen':119}[n]);B=G
 def nz(sy,sx,a):
   f=6;z=G(rng.standard_normal((h//f+1,w//f+1)),(sy*S/f,sx*S/f));return cv2.resize((z/z.std()).astype(np.float32),(w,h),interpolation=cv2.INTER_CUBIC)*a
 legk=ss(CR-15,CR+5,y);t=np.clip((ax-xi)/(xo-xi),0,1);u=2*t-1;cs=c['crease']
@@ -39,7 +39,7 @@ for s_ in(-1,1):
   xp=np.interp(y[:,0],po[:,1],po[:,0],left=99,right=99)[:,None];di=(s_*x-xp) # >0: pocket bag, sits lower, under the edge
   lim=(y>top-.3)*(1-ss(b-.5,b+.1,y));Hh-=.30*ss(-.01,.07,di)*lim*(.45+.55*np.exp(-np.maximum(di,0)/2.));Hh+=.07*np.exp(-((di+.12)/.16)**2)*lim;stitch((po-[.65,0])*[s_,1],.04)
   if c.get('pleat'):
-    pe=c['pend'];xl=ptop+(np.interp(pe,Y,xc[:,0])-ptop)*np.clip((y-5)/(pe-5),0,1);dq=s_*x-xl;fd=(1-ss(8,pe+2,y))*(y>4);Hh+=.42*fd*(ss(-2.6,-.04,dq)*(1-ss(-.04,.05,dq)))-.10*fd*np.exp(-((dq-.25)/.3)**2)
+    pe=c['pend'];xl=ptop+(np.interp(pe,Y,xc[:,0])-ptop)*np.clip((y-5)/(pe-5),0,1);dq=s_*x-xl;fd=(1-ss(8,pe+2,y))*(y>4);Hh+=(.2 if c.get('pdark') else .42)*fd*(ss(-2.6,-.04,dq)*(1-ss(-.04,.05,dq)))-.10*fd*np.exp(-((dq-.25)/.3)**2)
 # waistband, tab, loops, adjusters
 Hb=6.0*np.sqrt(np.clip(1-np.clip(ax/(hw+.15),0,1)**2.6,0,1))+.34+nz(1.2,3.5,1)*.035;yt=np.clip(yb/4,0,1)
 Hb-=.10*np.exp(-np.maximum(yb,0)/.10)+.09*np.exp(-np.maximum(4-yb,0)/.10);Hh=Hh-.10*np.exp(-np.maximum(yb-4,0)/.5)*(yb>3.9)
@@ -59,7 +59,7 @@ for lx in[q*e for q in c['loops'] for e in(-1,1)]:
 lin=np.zeros((h,w),bool);alb=np.array(c['rgb'],np.float32)[None,None]*np.exp(np.clip(T,-1,1)*(.62 if c.get('weave') else .55))[...,None]
 if c.get('pleat'):
   for s_ in(-1,1):
-    xl=ptop+(np.interp(c['pend'],Y,xc[:,0])-ptop)*np.clip((y-5)/(c['pend']-5),0,1);dq=s_*x-xl;alb*=(1-.45*np.exp(-((dq-.03)/.09)**2)*(1-ss(7,c['pend'],y))*(y>WB))[...,None]
+    xl=ptop+(np.interp(c['pend'],Y,xc[:,0])-ptop)*np.clip((y-5)/(c['pend']-5),0,1);dq=s_*x-xl;alb*=(1-c.get('pdark',.45)*np.exp(-((dq-.03)/.09)**2)*(1-ss(7,c['pend'],y))*(y>WB))[...,None]
 if c.get('btn'):
   bx,bc=c['btn'];r=np.hypot(x-bx,y-by(bx));R=.76;hl=line([(bx,by(bx)),(bx+1.3,by(bx))],3);Hh-=.10*G(hl,1)*1.5;alb*=(1-.35*np.clip(G(hl,1)*1.5,0,1))[...,None]
   base=float(Hh[int((by(bx)+Y0)*S),int((bx+X0)*S)]);zz=base+.24+.07*np.exp(-((r-.6)/.13)**2)-.12*ss(.66,.77,r)

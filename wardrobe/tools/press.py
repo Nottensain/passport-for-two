@@ -11,6 +11,8 @@ C=dict( # measured in cm from each pair's own photos; colours read against the w
  milano=dict(rgb=(35,36,44),sc=(21,26.5),weave='twill',cr=28.6,crease=.7,sheen=.28,rough=.62,fly=17.5,tab='soft',end=-6.2,btn=None,hook=1,adj=1,metal=(165,160,155),pocket=(15.4,17.2),inset=.5,loops=(),lin=(30,30,35),stripe=0),
  chino=dict(rgb=(41,41,46),sc=(20,25.5),weave='twill',tw=.3,sheen=.22,rough=.68,drape=1.6,cr=29,crease=.35,fly=19.5,tab='rsoft',end=-5.1,btn=(-3.7,(36,37,42)),pocket=(17,17),loops=(7.2,),lin=(28,29,33),stripe=0),
  arket=dict(rgb=(45,46,64),sc=(20.5,23.5),weave='twill',tw=.10,sheen=.2,rough=.7,drape=1.35,cr=30.5,crease=.05,fly=20,tab='soft',end=-.7,btn=(.6,(34,35,44)),pocket=(17.9,18),loops=(6.8,19),lin=(232,230,224),stripe=0),
+ mango=dict(rgb=(42,44,58),sc=(20.5,23.5),weave='twill',tw=.12,nap=.7,sheen=.24,rough=.62,drape=1.5,cr=30,crease=.75,fly=20,tab='soft',end=-5.5,btn=(-3.9,(66,68,74)),pocket=(18.2,17.5),loops=(8.2,),lin=(44,46,58),stripe=0),
+ linen=dict(rgb=(222,220,213),sc=(19.5,22.5),weave='linen',drape=1.9,pdark=.12,cr=33,crease=.12,pleat=1,ptop=11.3,pend=15,fly=24,tab='point',end=-6.9,btn=(-5.1,(226,221,210)),pocket=(17.9,17),loops=(10.2,19),lin=(160,146,128),stripe=0),
  uniqlo=dict(nap=.5,rgb=(153,143,128),sc=(22.8,23.5),weave='twill',tw=.08,drape=1.05,cr=29.5,crease=.05,fly=19.5,tab='soft',end=-.7,btn=(.6,(62,44,34)),pocket=(18.3,18),loops=(9.3,19.2),lin=(158,146,126),stripe=0),
  laurier=dict(rgb=(52,54,66),sc=(22,25.5),mac=(.06,.42),pxcm=178,grain=.16,fleck=.17,sheen=.24,rough=.66,cr=30,crease=.08,fly=17.5,tab='soft',end=-.9,btn=(.5,(33,34,38)),pocket=(16.1,17.4),loops=(7.9,),lin=(46,45,48),stripe=0,label=(9.4,14.6,('FRANK & OAK','RUE ST-VIATEUR'))),
  herring=dict(rgb=(62,62,62),weave='her',cr=35.3,crease=.35,fly=19.4,tab='soft',end=-.8,btn=(.6,(34,33,33)),pocket=(18.4,17.4),loops=(8.2,),lin=(44,40,41),stripe=0))
@@ -45,6 +47,9 @@ def tex():
     return t*1.5*amp+G(rng.standard_normal((h,w)),.8)*.30+G(rng.standard_normal((h,w)),(.8,6))*.22+G(rng.standard_normal((h,w)),(6,.8))*.2
   if c.get('weave')=='twill': # fine brushed cotton: hardly any weave, a faint diagonal
     return c.get('tw',.03)*np.sin(2*np.pi*(u/.30+v/.25))+c.get('nap',1)*(G(rng.standard_normal((h,w)),.8)*.16+G(rng.standard_normal((h,w)),(5,.8))*.12+G(rng.standard_normal((h,w)),(.8,4))*.10)
+  if c.get('weave')=='linen': # plain weave with uneven, thicker threads both ways
+    N=lambda a,b:(lambda z:z/z.std())(G(rng.standard_normal((h,w)),(a,b)))
+    sl=lambda z:np.maximum(z-1.1,0);return .018*N(.8,14)+.018*N(14,.8)+.022*(sl(N(1.1,26))+sl(N(26,1.1)))+.016*N(.7,.7)
   im=Image.open(f're/{n}-label.png').convert('L');a,b=c['mac'];q=S/c['pxcm'];a=int(a*im.width);b=int(b*im.height)
   p=im.crop((a,b,a+430,b+430));p=np.array(p.resize((int(430*q),int(430*q)),Image.LANCZOS)).astype(float);p=p/G(p,1.6)-1;m=p.shape[0];z=np.zeros((h,w));z[:m,:m]=(p-p.mean())*np.outer(np.hanning(m),np.hanning(m))
   r=np.fft.irfft2(np.fft.rfft2(z)*np.fft.rfft2(rng.standard_normal((h,w))),(h,w));r-=G(r,3);r*=(.022 if n=='navy' else c.get('grain',.065))/r.std()
