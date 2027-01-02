@@ -1,6 +1,6 @@
 # Creased garment to studio picture
 
-Tools in `wardrobe/tools/` (or `assets/site/tools/`). Trousers take six steps; T-shirts take three (see "T-shirts").
+Tools in `wardrobe/tools/` (or `assets/site/tools/`). Trousers take six steps; T-shirts take three (see "T-shirts"); shoes take one (see "Shoes").
 
 ## What was tried, so you can skip it
 
@@ -70,6 +70,21 @@ Tell the owner that folds are invented and lengths are nominal, and ask which pi
 - Details: `neck`, `drop`, `back`, `band`, `roll` (turned-up sleeve), `stitch` lines above the hem, `label` with its text.
 - Leave the label unreadable or its tab blank where the photo is unreadable; don't guess a size.
 - Black cloth needs more sheen (`sheen` .30, `rough` .62) and folds about twice as deep as pale cloth, or it renders as a flat silhouette.
+
+## Shoes
+
+`python3 tools/shoe.py vans|puma photo.jpg` takes about 30 s and needs no Blender. Shoes don't crease like cloth, so the sharp side photo is already the best source of suede, mesh and logos. Retouch it; don't rebuild it in 3D.
+
+What the tool does: cuts out the front shoe along a traced outline, removes loose laces, rebuilds what they hid, cleans the sole, takes the floor's colour out, and levels the shoe.
+
+To add a pair, write a new `if n==` block with points read off the full-size photo (draw a grid over brightened crops first):
+- `A`, the outline; `bad`, every loose lace; one polygon per material (canvas, eyestay, toe, stripe, sole).
+- `under` fills a hidden part with grain from a clean patch of the same material. Check that the patch holds no stitching or white line: one stray edge turns the fill into streaks. Give it the brightness range of the material too.
+- `along` carries bands such as a sole stripe across a gap. `stitch` redraws seams that ran under the lace.
+- `lacecut` lifts a straight stretch of the real lace, and `lace` lays it from eyelet to edge, so the weave is theirs.
+- `whiten` cleans white rubber but keeps its moulded texture. `neutral` sets white balance from a part known to be white.
+
+Check at double size where a lace used to be: line breaks, doubled edges, patches of a different black. Tell the owner which parts were rebuilt and that the sole looks cleaner than it is. A photo with laces tucked in needs far less rebuilding.
 
 ## For other garments
 

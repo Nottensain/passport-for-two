@@ -10,7 +10,7 @@ Three per piece: the whole piece, a close-up of the fabric in daylight, and the 
 | Shirts, T-shirts, knitwear | Flat, sleeves slightly out. Knitwear never on a hanger, it stretches |
 | Jackets, coats | On a wide hanger against a plain wall, buttoned |
 | Dresses | Hanger or flat, whole hem visible |
-| Shoes | The pair from the side, on the floor, at shoe height |
+| Shoes | One shoe from the side, on the floor, camera at shoe height, laces tied or tucked in so they don't cover the side |
 | Bags, belts | Standing or laid straight, strap visible |
 
 For all: daylight without direct sun, no flash, a background in a clearly different colour, the whole outline in frame. Creases are fine when the piece will be recreated. The most common failure is cloth on a sofa of the same tone.
