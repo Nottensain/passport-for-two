@@ -13,3 +13,7 @@ It is published as a private claude.ai artifact, which provides photo storage (`
 - `vendor/`: the cut-out model and its runtime, see `NOTICE.md`
 
 Never commit wardrobe photos here; they live only in the artifact.
+
+## Shop-style pictures
+
+`tools/press.py <name>` redraws a pair of trousers as pressed and front-on. Its settings per pair (colour, weave, width, pocket, tab, button, pleats) are read off the real photo by eye; plain cloth takes its weave from `store/<name>-up.png`, the upright photo, which is never committed. The item's `img` then points at the new picture, `cut` keeps the earlier cut-out and `orig` the photo.

@@ -1,0 +1,139 @@
+# draws one pair of trousers as a pressed, front-on shop photo. usage: press.py name
+import sys,numpy as np,cv2
+from PIL import Image
+from scipy.interpolate import PchipInterpolator as P
+from scipy.ndimage import gaussian_filter as G
+C=dict(
+ taupe=dict(rgb=(174,162,151),patch=(.33,.42),hem=18.8,knee=21.8,hip=23.9,crease=1,pleat=1,tab='round',end=-4.2,btn=None,adj=1,pocket=(16.5,20.5),lin=(232,226,212),stripe=1),
+ grey=dict(rgb=(128,126,121),weave='hop',hem=17.3,knee=20.6,hip=23.3,crease=.45,tab='soft',end=-3.9,btn=(-2.5,(84,84,82)),pocket=(17,20),lin=(226,222,212),stripe=1),
+ navy=dict(rgb=(62,66,86),patch=(.34,.42),hem=17.3,knee=20.6,hip=23.2,crease=.8,tab='point',end=-4.4,btn=(-2.4,(58,40,30)),pocket=(19,20),lin=(222,212,194),stripe=1),
+ olive=dict(rgb=(88,78,58),patch=(.36,.47),hem=15.2,knee=18.6,hip=22.8,crease=.8,tab='soft',end=-.3,btn=(1.4,(34,32,29)),pocket=(17,20),lin=(40,37,34),stripe=0),
+ herring=dict(rgb=(67,64,63),weave='her',hem=16.3,knee=19.9,hip=23.1,crease=.55,tab='soft',end=-.4,btn=(1.4,(32,31,31)),pocket=(16.5,19.5),lin=(34,32,33),stripe=0))
+n=sys.argv[1];c=C[n];rng=np.random.default_rng(7)
+S=22;L=104;W,H=60,111;X0,Y0=30,3.2;w,h=W*S,H*S
+yy,xx=np.mgrid[0:h,0:w].astype(np.float32);x=xx/S-X0;y=yy/S-Y0;ax=np.abs(x);sd=np.sign(x)+(x==0)
+CR=28.5;hw=19.6
+ss=lambda a,b,v:(lambda t:t*t*(3-2*t))(np.clip((v-a)/(b-a),0,1))
+xi_=P([-5,CR,CR+1.2,CR+5,58,L+5],[0,0,.22,.55,1.5,2.6]);ki,hi=xi_(58),xi_(L)
+xo_=P([-5,0,4,10,18,26,38,58,80,L,L+5],[hw-.1,hw,hw+.5,hw+1.6,c['hip']-.55,c['hip'],(c['hip']+ki+c['knee'])/2+.2,ki+c['knee'],(ki+c['knee']+hi+c['hem'])/2-.15,hi+c['hem'],hi+c['hem']])
+Y=y[:,0];xo=xo_(Y)[:,None].astype(np.float32);xi=xi_(Y)[:,None].astype(np.float32)
+mid=(xi+xo)/2;ptop=8.2;k=ss(4,40,y[:,:1]);xc=ptop*(1-k)+mid*k
+dip=1-np.clip(ax/hw,0,1)**2;ftop=1.1*dip;btop=-1.25*dip;WB=ftop+4.0
+hemy=L+.55*np.sin(np.clip((ax-xi)/(xo-xi),0,1)*np.pi)
+px=lambda d:np.clip(d*S+.5,0,1) # distance in cm -> coverage
+mask=px(xo-ax)*px(hemy-y)*px(y-btop)*np.where(y>CR,px(ax-xi),1)
+# ---- cloth
+def tex():
+  u=x-np.where(y>CR,sd*(mid-mid[int((CR+Y0)*S)]),0)*ss(CR,CR+20,y);v=y
+  if c.get('weave')=='her':
+    col=1.0;q=u/col;i=np.floor(q);f=q-i;up=np.where(i%2==0,f,1-f)
+    t=np.sin(2*np.pi*(v/.42+up*col/.42*.95));t=np.tanh(1.6*t)*.46*(1-.5*np.exp(-np.minimum(f,1-f)/.07))
+    return t+G(rng.standard_normal((h,w)),.7)*.42+G(rng.standard_normal((h,w)),(3,1))*.35
+  if c.get('weave')=='hop':
+    p=.3;a=np.sin(2*np.pi*u/p)*np.sin(2*np.pi*v/(p*.85));return np.tanh(1.8*a)*.26+G(rng.standard_normal((h,w)),.8)*.2+G(rng.standard_normal((h,w)),(.8,5))*.18+G(rng.standard_normal((h,w)),(5,.8))*.16
+  im=np.array(Image.open(f'store/{n}-up.png').convert('L')).astype(float);hh,ww=im.shape;a,b=c['patch'];a=int(a*ww);b=int(b*hh);p=im[b:b+220,a:a+110]
+  p=p/G(p,2.2)-1;p-=p.mean();win=np.outer(np.hanning(220),np.hanning(110));z=np.zeros((h,w));z[:220,:110]=p*win
+  r=np.fft.irfft2(np.fft.rfft2(z)*np.fft.rfft2(rng.standard_normal((h,w))),(h,w));r*=.06/r.std()
+  return r+G(rng.standard_normal((h,w)),(.7,7))*.10+G(rng.standard_normal((h,w)),(7,.7))*.07
+T=tex()
+# ---- light: from upper left, flat pressed panels either side of the crease
+def soft(sy,sx,amp):
+  z=G(rng.standard_normal((h//8,w//8)),(sy*S/8,sx*S/8));z=cv2.resize((z/z.std()).astype(np.float32),(w,h),interpolation=cv2.INTER_CUBIC);return z*amp
+d=(ax-xc)*sd                     # + is to the right of the crease
+legk=ss(12,42,y);cs=c['crease']
+panel=-np.tanh(d/1.1)*(.055+.03*cs)*legk*np.exp(-np.abs(d)/16)
+leg=1+panel-.05*(sd>0)*legk
+t=np.clip((ax-xi)/(xo-xi),0,1);edge=np.minimum(ax-xi*(y>CR)+(y<=CR)*99*0,xo-ax)
+leg-=.16*legk*np.abs(2*t-1)**4
+body=1.02-.13*(x/26)**2-.045*x/26
+lt=body*(1-legk)+leg*legk
+ed=xo-ax;lt-=(.22*np.exp(-ed/.55)+.10*np.exp(-ed/2.2))*(1+.25*(sd>0))
+inn=np.where(y>CR,ax-xi,9);lt-=(.24*np.exp(-np.maximum(inn,0)/.6)+.12*np.exp(-np.maximum(inn,0)/2.5))*ss(CR,CR+2,y)
+lt-=.20*np.exp(-((x/3.2)**2+((y-CR-1)/5)**2)) # shade where the legs meet
+# crease line: thin bright ridge, thin shade beside it
+cf=ss(5 if c.get('pleat') else 16,26 if not c.get('pleat') else 12,y)*cs
+lt+=cf*(.085*np.exp(-((d+.07)/.10)**2)-.10*np.exp(-((d-.16)/.16)**2))
+# soft drape, no creases
+lt+=(soft(13,1.3,.024)+soft(20,2.6,.022)+soft(4,3.5,.011))*ss(6,30,y)
+for s_ in(-1,1): # two faint pulls from the crotch
+  for a_,am in((.55,.03),(1.1,.02)):
+    X=x*s_;u_=(X*np.cos(a_)-(CR-1-y)*np.sin(a_));r_=X*np.sin(a_)+(CR-1-y)*np.cos(a_);lt-=am*np.exp(-(u_/.7)**2)*ss(0,3,r_)*(1-ss(7,13,r_))*ss(-.5,1.5,X)
+lt-=.10*np.exp(-np.maximum(hemy-y,0)/.35);lt+=.035*np.exp(-((y-(L-4))/.12)**2)-.035*np.exp(-((y-(L-3.75))/.14)**2)
+# ---- seams
+def pts(p):return np.int32([[round((a+X0)*S*8),round((b+Y0)*S*8)] for a,b in p])
+def line(p,wd=2,closed=False):
+  m=np.zeros((h,w),np.uint8);cv2.polylines(m,[pts(p)],closed,255,wd,cv2.LINE_AA,3);return m.astype(np.float32)/255
+def seam(p,dark=.24,hl=.08,off=(-.14,-.05),sh=.12):
+  global lt
+  m=line(p);lt=lt-dark*G(m,.7)*1.3-sh*G(m,7)*7;lt=lt+hl*G(line([(a+off[0],b+off[1]) for a,b in p],3),1)
+def stitch(p,g=.16,st=.1):
+  global lt
+  p=np.array(p,float);l=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))];q=np.arange(0,l[-1],.28);f=lambda q:np.c_[np.interp(q,l,p[:,0]),np.interp(q,l,p[:,1])]
+  m=np.zeros((h,w),np.float32)
+  for a,b in zip(f(q),f(q+g)):m+=line([a,b],1)
+  lt=lt-st*G(m,.6)*1.7
+arc=lambda a,b,e:[(u,1.1*(1-min(abs(u)/hw,1)**2)+e) for u in np.linspace(a,b,60)]
+FE=20.5
+seam([(0,4.9),(0,FE),(0,CR)],.24,.08,(.14,0),.09)
+J=[(3.7,5.1),(3.7,FE-6),(3.5,FE-3.6),(2.7,FE-1.6),(1.4,FE-.4),(.1,FE)];J=np.array(J);tt=np.linspace(0,1,len(J));J=np.c_[P(tt,J[:,0])(np.linspace(0,1,50)),P(tt,J[:,1])(np.linspace(0,1,50))]
+stitch(J,st=.15);lt-=.05*G(line(J,6),5)*3
+a,b=c['pocket']
+for s_ in(-1,1):
+  e=float(xo_(b))-(.9 if n=='navy' else .15);top=5.1-1.1*(a/hw)**2
+  q=np.linspace(0,1,30);po=np.c_[a+(e-a)*q**1.25,top+(b-top)*q]*[s_,1]
+  seam(po,.30,.10,(-s_*.15,0),.12);stitch(po-[s_*.65,0],st=.12)
+  if c.get('pleat'):
+    q=np.linspace(0,1,30);pl=np.c_[s_*(ptop+.1*q),5.0+13*q]
+    m=line(pl,3)*(1-ss(7,18,y));lt-=.30*G(m,.9)*1.4+.17*G(m,(3,13))*9*(np.where(s_*x>ptop,1,.35));lt+=.10*G(line(pl-[s_*.25,0],5),2)*(1-ss(6,16,y))
+# ---- waistband
+wb=px(WB-y)*px(y-ftop);lw=1.03-.15*(x/20)**2-.05*x/20-.10*np.exp(-np.maximum(y-ftop,0)/.15)+.05*np.exp(-((y-ftop-.35)/.18)**2)-.12*np.exp(-np.maximum(WB-y,0)/.18)-.25*np.exp(-np.maximum(hw+.3-ax,0)/.6)
+lt-=.34*np.exp(-np.maximum(y-WB,0)/.28)*(y>WB-.1)+.10*np.exp(-np.maximum(y-WB,0)/1.3)*(y>WB-.1)
+lt=lt*(1-wb)+lw*wb
+E_=c['end'];z0,z1=1.1*(1-(E_/hw)**2),0
+t0=ftop;yt=(y-ftop)/4. # 0 top, 1 bottom of band
+rad={'round':2.0*(1-np.sqrt(np.clip(1-(2*yt-1)**2,0,1))),'point':1.5*np.abs(2*yt-1),'soft':.5*np.clip(np.abs(2*yt-1)*4-3,0,1)**2}[c['tab']]
+de=x-(E_+rad);lt+=wb*(-.48*np.exp(-np.maximum(-de,0)/.22)*(de<0)*px(-de)-.14*np.exp(-np.maximum(-de,0)/1.)*(de<0)+.08*np.exp(-((de-.15)/.1)**2))
+if E_<-1: lt-=wb*0
+# loops / adjusters
+over=np.zeros((h,w),np.float32);ovl=np.zeros((h,w),np.float32)
+col=np.array(c['rgb'],np.float32)
+def box(x0,x1,e0,e1):
+  f=ftop;return px(x-x0)*px(x1-x)*px(y-f-e0)*px(f+e1-y)
+metal=np.zeros((h,w),np.float32);mlt=np.zeros((h,w),np.float32)
+if c.get('adj'):
+  for s_ in(-1,1):
+    X=s_*x;v=(y-ftop-2.0);tip=12.2+1.1*np.abs(v)/1.15
+    m=px(X-tip)*px(1.15-np.abs(v))*px(20.2-X);lt-=.34*(G(m,3)*(1-m))
+    dd=np.minimum(X-tip,1.15-np.abs(v));L_=1.03-.15*(x/20)**2-.05*x/20-.22*np.exp(-np.maximum(dd,0)/.1)+.05*np.exp(-((dd-.22)/.1)**2)
+    lt=lt*(1-m)+L_*m;md=np.zeros((h,w),np.float32);md=np.exp(-((dd-.38)/.045)**2)*m*((x*3.6+y*3.6)%1<.6);lt-=.13*md
+    o=px(X-17.6)*px(19.2-X)*px(1.45-np.abs(v));i_=px(X-17.95)*px(18.85-X)*px(1.1-np.abs(v));r=np.clip(o-i_,0,1)+px(X-18.32)*px(18.48-X)*px(1.1-np.abs(v));r=np.clip(r,0,1)
+    lt-=.3*G(np.roll(r,3,0),2.5)*(1-r);metal=np.maximum(metal,r);mlt+=r*(.78+.22*np.sin(v*3+X*5))
+else:
+  for lx in(-16.2,-8.6,8.6,16.2):
+    m=box(lx-.5,lx+.5,-.15,4.35);lt-=.42*G(np.roll(m,(5,4),(0,1)),3.2)*(1-m);dx=np.minimum(x-lx+.5,lx+.5-x);yl=y-ftop
+    L_=1.07-.15*(lx/20)**2-.05*lx/20-.28*np.exp(-np.maximum(dx,0)/.07)-.3*np.exp(-np.maximum(4.35-yl,0)/.12)-.15*np.exp(-np.maximum(yl+.15,0)/.1)-.08*np.exp(-((yl-.45)/.06)**2)-.08*np.exp(-((yl-3.95)/.06)**2)
+    lt=lt*(1-m)+L_*m;mask=np.maximum(mask,m)
+# buttonhole & button
+by=lambda u:1.1*(1-(u/hw)**2)+2.0
+if c.get('btn'):
+  bx,bc=c['btn'];hole=line([(bx,by(bx)),(bx+1.25,by(bx)+.02)],4);lt-=.30*G(hole,1.2)*1.3
+else: lt-=.22*G(line([(-3.3,3.05),(-1.9,3.08)],5),1.1)*1.2;lt-=.25*G(line([(-3.2,3.06),(-2.0,3.08)],1),.6)*1.5
+lt=np.clip(lt,.08,1.35)
+img=col[None,None]*(lt[...,None]**1.12)*np.exp(T*(.62 if c.get('weave') else .8))[...,None]
+# lining behind
+if 1:
+  b_=px(ftop-y)*px(y-btop);e=y-btop;lin=np.array(c['lin'],np.float32);l_=.80-.30*np.clip(ax/hw,0,1)**6-.22*np.exp(-np.maximum(ftop-y,0)/.3)+.0*x
+  st=1+(.05*np.sin(2*np.pi*(x*.9+y*1.0)/.34) if c['stripe'] else .10*np.sin(2*np.pi*(x+y)/.34));ln=lin*(l_*st)[...,None]
+  rim=px(.38-e);ln=ln*(1-rim[...,None])+(col*(.66-.2*(ax/hw)[...,None]**4))*rim[...,None]*np.exp(T*.6)[...,None];ln*=(1-.25*np.exp(-((e-.42)/.07)**2)-.35*np.exp(-(x/.07)**2)*(e>.3))[...,None]
+  b_=b_[...,None]*(1-box(-16.7,-15.7,-.15,4.35)-box(-9.1,-8.1,-.15,4.35)-box(8.1,9.1,-.15,4.35)-box(15.7,16.7,-.15,4.35) if not c.get('adj') else np.ones((h,w)))[...,None]
+  img=img*(1-b_)+ln*b_
+img=img*(1-metal[...,None])+np.array([205,203,198])*mlt[...,None]*metal[...,None]
+if c.get('btn'):
+  r=np.hypot(x-bx,y-by(bx));R=.78;m=px(R-r);sh=G(np.roll(m,(6,4),(0,1)),4)*(1-m);img*=(1-.5*sh*mask)[...,None]
+  nx,ny=(x-bx)/R,(y-by(bx))/R;l_=1.05-.35*(nx+ny)*.7*np.where(r>.58,1,-.5)-.35*np.exp(-((r-.56)/.05)**2)+1.1*np.exp(-((nx+.55)**2+(ny+.55)**2)/.02)
+  for a_,b2 in((-1,-1),(1,-1),(-1,1),(1,1)):l_-=.6*np.exp(-((x-bx-a_*.15)**2+(y-by(bx)-b2*.15)**2)/.0045)
+  mar=1+(.35*soft(.5,.3,1) if n=='navy' else 0);img=img*(1-m[...,None])+np.array(bc,np.float32)*(np.clip(l_*mar,.15,3))[...,None]*m[...,None]
+a=np.dstack([np.clip(img,0,255),mask*255]).astype(np.float32)
+pm=a.copy();pm[...,:3]*=a[...,3:]/255;ys,xs=np.where(mask>.02);pm=pm[ys.min():ys.max()+1,xs.min():xs.max()+1]
+k=1400/pm.shape[0];pm=cv2.resize(pm,None,fx=k,fy=k,interpolation=cv2.INTER_AREA);A=pm[...,3:];rgb=np.where(A>0,pm[...,:3]*255/np.maximum(A,1),0)
+Image.fromarray(np.dstack([np.clip(rgb,0,255),A]).round().astype(np.uint8),'RGBA').save(f'store/{n}-new.png')
